@@ -421,6 +421,11 @@ class Oido:
                     avisado = False
                     self._escuchar()
             except Exception as e:  # micrófono ausente, ocupado o desconectado
+                self.le_habla = False  # si no, se quedaría esperando a que él termine
+                if not isinstance(e, (sd.PortAudioError, OSError, ValueError, queue.Empty)):  # el micrófono está: falló Lena, y sigue oyendo
+                    logging.exception("Falló el oído")
+                    time.sleep(1)
+                    continue
                 if not avisado:
                     logging.warning("Micrófono: %s", e)
                     self.al_fallar("No encuentro el micrófono, o el sistema no me deja usarlo.")
@@ -586,7 +591,10 @@ class Oido:
             espera = self._paciencia(mono, orden if orden is not None else texto) if orden is not None or atenta else 0.0
             if (resto and (orden is not None or atenta) or espera) and mono.segundos < monologo.MAS_LARGO:
                 mono.vence, self.le_habla = ahora + espera, True
-                self.al_seguir(mono.texto(), espera)
+                try:
+                    self.al_seguir(mono.texto(), espera)
+                except Exception:  # es solo para mostrarlo: no vale perder lo que lleva dicho
+                    logging.exception("No se pudo mostrar lo que va diciendo")
                 continue
             mono = self._entregar(mono)
 

@@ -166,7 +166,7 @@ class Asistente:
         self.extranos: list[float] = []  # cuándo la llamó alguien que no parece su dueño
         self.oido = Oido(self._al_oir, lambda: self.ocupada or self.hablando, self._al_fallar_oido, self._piso, self._atenta,
                          self.dueno, lambda: self.hablando and not self.pausada, self._al_interrumpir, self._al_extrano, self._al_microfono,
-                         self._al_seguir, cuaderno.en_eso)
+                         self._sigue_hablando, cuaderno.en_eso)
         self.voz.espera = lambda: self.oido.le_habla and self.oido.activo.is_set()
         self.atencion.contando = cuaderno.en_eso
         self.sin_microfono = False  # y no ha quitado el aviso
@@ -1063,7 +1063,7 @@ class Asistente:
         if self.pausada == cual:
             await self.seguir()
 
-    def _al_seguir(self, texto: str, espera: float) -> None:
+    def _sigue_hablando(self, texto: str, espera: float) -> None:
         """Lleva rato hablando e hizo una pausa: se le muestra que lo sigue oyendo, sin contestarle."""
         asyncio.run_coroutine_threadsafe(self.enviar({"tipo": "escuchando", "texto": texto[-160:], "espera": espera}), self.ciclo)
 

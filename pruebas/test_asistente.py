@@ -1,5 +1,6 @@
 """Pruebas sin gastar tu plan: Claude se sustituye por un servidor local que imita su respuesta."""
 
+import ast
 import asyncio
 import atexit
 import base64
@@ -378,7 +379,7 @@ class MicrofonoTarde(unittest.TestCase):
         hay, avisos, oyo = [], [], threading.Event()
 
         class Microfonos:
-            conectados = 0
+            conectados, PortAudioError = 0, OSError
 
             def InputStream(self, **_):
                 if not self.conectados:
@@ -392,7 +393,16 @@ class MicrofonoTarde(unittest.TestCase):
                 self.conectados = 1
 
         o = oido.Oido(None, lambda: False, mock.Mock(), al_microfono=avisos.append)
-        o._escuchar = lambda: (oyo.set(), o.activo.clear())
+        falla = [TypeError("un error de Lena")]
+
+        def escuchar():
+            if falla:  # no es del micrófono: ni avisa ni se queda sorda
+                o.le_habla = True
+                raise falla.pop()
+            self.assertFalse(o.le_habla)
+            o.activo.clear()
+            oyo.set()
+        o._escuchar = escuchar
         with mock.patch.dict(sys.modules, {"sounddevice": Microfonos()}), mock.patch.object(oido, "Escucha"), mock.patch("faster_whisper.vad.get_vad_model"), \
                 mock.patch.object(oido.pronuncia, "empezar_con"), mock.patch.object(oido.pronuncia, "arreglar"), mock.patch.object(oido.time, "sleep"), \
                 self.assertLogs(level="WARNING"):
@@ -718,7 +728,7 @@ class Activacion(unittest.TestCase):
 
     def largo(self, tramos, dice, **mas):
         """Habla en esos segundos, y en cada pedazo se le entiende lo siguiente de `dice`. Devuelve lo que se atendió y en qué segundo, los pedazos y lo que se fue mostrando."""
-        a_bloque = lambda s: round(s / 0.256)  # noqa: E731
+        a_bloque, seguir = lambda s: round(s / 0.256), mas.pop("al_seguir", None)
         habla = {n for a, b in tramos for n in range(a_bloque(a), a_bloque(b))}
         largos, cuando, mostrado, faltan = [], [], [], list(dice)
         viejo = oido.Oido.__init__
@@ -728,7 +738,7 @@ class Activacion(unittest.TestCase):
         with mock.patch.object(oido.Oido, "__init__", con):
             oidas = self.escuchar([0.1 if n in habla else 0.0005 for n in range(a_bloque(tramos[-1][1] + 14))],
                                   lambda a: largos.append(len(a) / oido.MUESTRAS) or [faltan.pop(0) if faltan else "algo más"],
-                                  voz=lambda n: n in habla, al_seguir=lambda t, e: mostrado.append(t), **mas)
+                                  voz=lambda n: n in habla, al_seguir=seguir or (lambda t, e: mostrado.append(t)), **mas)
         return [(o[0], round(c - tramos[-1][1], 1)) for o, c in zip(oidas, cuando)], largos, mostrado
 
     def test_lo_deja_explicar_largo(self):
@@ -752,6 +762,11 @@ class Activacion(unittest.TestCase):
         # Lo que no va con ella no se junta ni se espera.
         oidas, _, mostrado = self.largo([(1, 13), (16, 26)], ["Ayer fui al mercado.", "Y compré pan."])
         self.assertEqual(([o[0] for o in oidas], mostrado), (["Ayer fui al mercado.", "Y compré pan."], []))
+
+    def test_si_no_se_puede_mostrar_no_pierde_lo_dicho(self):
+        with self.assertLogs(level="ERROR"):
+            oidas, *_ = self.largo([(1, 13), (16, 26)], ["Lena, hay dos hermanos.", "Uno es rey."], al_seguir=mock.Mock(side_effect=TypeError))
+        self.assertEqual([o[0] for o in oidas], ["Lena, hay dos hermanos. Uno es rey."])
 
     def test_una_orden_corta_no_espera_nada(self):
         for dice, dura in (("Lena, abre YouTube", 2), ("Lena, ¿cuál es la capital de Mongolia?", 3)):
@@ -4338,6 +4353,31 @@ class Servidor(unittest.TestCase):
         self.assertEqual(asyncio.run(probar(True, "Mm.", 1003.0, True, None, -30)), [primero])
         self.assertEqual(asyncio.run(probar(True, "Lena, pon Creep", 1003.0, True, None, -30)),
                          [primero, ("pon Creep", "", False, [], "", None, False)])  # la vuelve a llamar: es otra cosa
+
+    def test_mientras_explica_se_ve_lo_que_va_diciendo(self):
+        """Con el oído y el servidor unidos de verdad: cada uno por su lado funcionaba, y juntos no."""
+        async def probar():
+            a = self.asistente
+            a.ciclo, llega = asyncio.get_running_loop(), []
+
+            async def enviar(m):
+                llega.append(m)
+            with mock.patch.object(a, "enviar", enviar):
+                await asyncio.to_thread(a.oido.al_seguir, "Lena, hay dos hermanos.", 3.5)
+                await asyncio.sleep(0.05)
+            return llega
+        self.assertEqual(asyncio.run(probar()), [{"tipo": "escuchando", "texto": "Lena, hay dos hermanos.", "espera": 3.5}])
+        self.assertIsInstance(self.asistente.oido.cuenta(), bool)
+
+    def test_ninguna_funcion_tapa_a_otra(self):
+        """Python no avisa si una clase tiene dos con el mismo nombre: se queda con la última."""
+        repetidas = []
+        for f in (f for d in (".", "windows", "linux", "conectados", "pruebas") for f in (Path(d).rglob if d == "conectados" else Path(d).glob)("*.py")):
+            for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+                if isinstance(n, (ast.ClassDef, ast.Module)):
+                    nombres = [m.name for m in n.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef)) and not m.decorator_list]
+                    repetidas += [f"{f}: {x}" for x in {*nombres} if nombres.count(x) > 1]
+        self.assertEqual(repetidas, [])
 
     def test_si_insiste_en_que_si_lo_escucha_contesta(self):
         """Dos «¿me escuchas?» seguidos son con ella, aunque su nombre se haya oído como otra cosa."""
