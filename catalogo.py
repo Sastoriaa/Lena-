@@ -243,7 +243,7 @@ def coincide(que: str, c: dict) -> float:
     return sum(max((r for q in halladas if (r := SequenceMatcher(None, p, q).ratio()) >= 0.8), default=0.0) for p in pedidas) / len(pedidas)
 
 
-_OTRA_VERSION = re.compile(r"\b(?:acoustic|acustic[ao]|live|en vivo|remix|karaoke|cover|instrumental|sped up|slowed|nightcore|tribute|made popular|8d|lofi)\b")
+_OTRA_VERSION = re.compile(r"\b(?:acoustic|acustic[ao]|live|en vivo|remix|karaoke|cover|instrumental|sped up|slowed|nightcore|tribute|made popular|made famous|originally|in the style of|8d|lofi)\b")
 
 
 def _parecido(que: str, c: dict) -> float:

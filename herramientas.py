@@ -66,6 +66,7 @@ from charlas import olvidar_charlas, recordar_charlas
 from clima import clima
 from cola import cola_de_musica
 from conexiones import menciono, ordeno_enviar
+import quiso
 from dia import cierre_del_dia, resumen_del_dia
 from dinero import gastos
 from fallos import anotar_fallo
@@ -769,7 +770,8 @@ def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -
         quien, destino = buscar_contacto(a["contacto"])
         rutas = varios(a["archivos"]) if a["archivos"] else []
         duda = mensajes.sigue_la_duda(a["texto"])  # «¿a cuál Ana?», y contestó: es la misma orden
-        if (ordeno_enviar(dicho) or duda) and (es_el_mismo(quien) or menciono(a["contacto"], dicho) or duda and mensajes.fue_ofrecido(a["contacto"])) \
+        if (ordeno_enviar(dicho) or duda) and (es_el_mismo(quien) or menciono(a["contacto"], dicho) or quiso.es_ese(a["contacto"], dicho)
+                                               or duda and mensajes.fue_ofrecido(a["contacto"])) \
                 and all(trabajos.es_el_que_pidio(p, dicho) for p in rutas):
             return None
         para = "tu propio chat" if es_el_mismo(quien) else quien if destino == quien else f"{quien} ({destino})"
@@ -1178,7 +1180,7 @@ DEFINICIONES = [
     _def(arreglarse, "Baila, deja de bailar, o quítate y vuelve a ponerte lo que llevas por una fecha especial (el gorro y la nieve "
          "o el confeti). También te pones gafas, un libro que flota frente a ti o vendas de entrenar para acompañarlo: ya lo haces sola cuando estudia, lee o le toca "
          "entrenar. Con la música ya te mueves sin que te lo pidan. También te cambia de lado en la pantalla si le tapas algo, "
-         "o te esconde y te hace volver.",
+         "o te esconde. aparecer: vuelves, o te pones por encima de lo que tiene abierto («ponte por encima de esta pestaña», «no te veo»).",
          accion={"type": "string", "enum": ["bailar", "no_bailar", "quitarse_gorro", "ponerse_gorro", "ponerse_gafas", "leer_un_libro", "ponerse_vendas", "quitarse_accesorio", *SITIOS]}),
     _def(reconocer_voz, "aprender: le muestra frases en pantalla para que las lea y así conocer su voz, si lo pide. solo_a_mi: ignorar a las demás "
          "personas, la tele y las canciones. a_todos: atender también a otras, por ejemplo si te presenta a alguien que quiere hablar contigo. "

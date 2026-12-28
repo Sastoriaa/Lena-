@@ -77,6 +77,7 @@ import notificaciones
 import nube
 import oido
 import pronuncia
+import quiso
 import quien
 import raton
 import reacciones
@@ -2465,8 +2466,13 @@ class Canciones(unittest.TestCase):
         self.finales = entraron[0][1]
         return [(self.suena.get(v.titulo, -90), v) for v in {v for _, _, v in entraron[0][0]}], 10
 
+    def en_su_sitio(self, _texto, _comienzos, nombres, **_como):
+        nota = {canciones._clave(t): n for t, n in self.suena.items()}
+        return sorted(((nota[canciones._clave(f)], v, "de alguien.") for f, v in nombres if canciones._clave(f) in nota), key=lambda x: -x[0])
+
     def cual(self, texto, busqueda=""):
-        with mock.patch.object(canciones, "OIDO", mock.Mock(oyo=lambda _: self.oyo, elegir=self.elegir)):
+        oido_ = mock.Mock(oyo=lambda _: self.oyo, elegir=self.elegir, versiones=lambda t: [t] if self.oyo else [], en_su_sitio=self.en_su_sitio, nombre="Lena")
+        with mock.patch.object(canciones, "OIDO", oido_), mock.patch.object(quiso, "OIDO", oido_):
             c, posibles = canciones.cual(texto, [], busqueda)
         return c and c.titulo, [p.titulo for p in posibles]
 

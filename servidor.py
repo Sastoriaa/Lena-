@@ -62,6 +62,7 @@ import natural
 import notificaciones
 import nube
 import pronuncia
+import quiso
 import quien
 import reacciones
 import reglas
@@ -164,7 +165,7 @@ class Asistente:
         self.oido = Oido(self._al_oir, lambda: self.ocupada or self.hablando, self._al_fallar_oido, self._piso, self._atenta,
                          self.dueno, lambda: self.hablando and not self.pausada, self._al_interrumpir, self._al_extrano, self._al_microfono)
         self.sin_microfono = False  # y no ha quitado el aviso
-        canciones.OIDO = self.oido
+        canciones.OIDO = quiso.OIDO = self.oido
         self.dijo = ""  # lo último que contestó
         self.ultima: tuple[str, float, float] | None = None  # lo último que le pidieron de viva voz, cuándo terminó y a qué volumen
         self.hablando_desde = 0.0
@@ -823,6 +824,7 @@ class Asistente:
     async def _conocer_apps(self) -> None:
         with contextlib.suppress(herramientas.Rechazada):
             await asyncio.to_thread(herramientas.conocer_apps)
+        await asyncio.to_thread(quiso.preparar)
 
     def _en_marcha(self, corrutina) -> None:
         async def lanzar() -> None:

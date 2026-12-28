@@ -66,6 +66,8 @@ class Escucha:
         self._letras = Tokenizer.from_file(str(carpeta / "tokenizer.json"))
         self._guia = {i: [self._letras.token_to_id(x) for x in ("▁", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", "<|verbatim|>", f"<|{i}|>")]
                       for i in ("es", "en")}
+        self._corta = np.array([self._pieza(i)[:1].isalnum() for i in range(self._letras.get_vocab_size())])  # los que siguen la misma palabra
+        self._ya: tuple[dict | None, dict] = None, {}  # de la última frase, lo que ya se calculó
         self.nombre = nombre
         self.esperar(palabras)
 
@@ -114,8 +116,9 @@ class Escucha:
 
     def _seguir(self, c: Camino, entra: list[int], memoria: dict, oido: dict) -> None:
         r = dict(zip(self._salidas, self._escribir.run(None, {"input_ids": np.array([entra], np.int64), **memoria, **oido})))
-        puntos = r["logits"][0, -1].astype(np.float64)
-        c.sigue = puntos - puntos.max() - np.log(np.exp(puntos - puntos.max()).sum())
+        puntos = r["logits"][0, -1]
+        puntos = puntos - puntos.max()
+        c.sigue = puntos - np.log(np.exp(puntos).sum(dtype=np.float64)).astype(np.float32)
         c.memoria = {"past" + k[7:]: v for k, v in r.items() if k.startswith("present")}
 
     def _empezar(self, oido: dict, idioma: str) -> Camino:
@@ -145,13 +148,16 @@ class Escucha:
 
     def si_empezara(self, oido: dict, comienzo: str) -> tuple[str, float]:
         """Cómo quedaría la frase si empezara así, y cuánto menos probable es eso que lo que se oyó de corrido."""
-        libre, c = self._de_corrido(oido)[1], self._empezar(oido, "es")
+        texto, puntos = self._terminar(self._empezar_con(oido, comienzo), oido)
+        return texto, puntos - self._de_corrido(oido)[1]
+
+    def _empezar_con(self, oido: dict, comienzo: str) -> Camino:
+        c = self._empezar(oido, "es")
         for pedazo in self._pedazos(comienzo):
             c.puntos += float(c.sigue[pedazo])
             c.dicho.append(pedazo)
             self._seguir(c, [pedazo], c.memoria, oido)
-        texto, puntos = self._terminar(c, oido)
-        return texto, puntos - libre
+        return c
 
     def leer(self, oido: dict, idioma: str = "es", caminos: int = CAMINOS) -> list[str]:
         """Lo que se dijo, de la versión más probable a la menos."""
@@ -234,3 +240,59 @@ class Escucha:
                 pasos.append((vivos[-1][0], [pedazo], c.memoria, oido))
             list(self._varios.map(lambda x: self._seguir(*x), pasos))
         return sorted(((p - libre, valor) for valor, p in listas.items()), key=lambda x: -x[0]), len(self._pedazos(texto))
+
+    # ---------- Escoger un nombre dentro de la frase ----------
+
+    def lista(self, nombres: list[tuple[str, object]]) -> dict:
+        """Los nombres, por pedazos, para `en_su_sitio`. De cada uno, (cómo se dice, lo que se devuelve si es ese)."""
+        raiz: dict = {}
+        for (_, valor), pedazos in zip(nombres, self._letras.encode_batch([n for n, _ in nombres], add_special_tokens=False)):
+            rama = raiz
+            for p in pedazos.ids:
+                rama = rama.setdefault(p, {})
+            rama.setdefault(ENTERA, []).append(valor)
+        return raiz
+
+    def en_su_sitio(self, oido: dict, comienzos: list[str], lista: dict, ancho: int = 12, lejos: float = 14.0, cuantos: int = 6) -> list[tuple[float, object, str]]:
+        """Cuáles de esos nombres suenan más justo después de uno de esos comienzos, siga lo que siga: «Lena, escríbele a» + ¿quién?
+        De más a menos: (cuánto peor suena así la frase entera que como se oyó, el nombre, lo que diría después)."""
+        if self._ya[0] is not oido:
+            self._ya = oido, {None: self._varios.submit(self._de_corrido, oido)}
+        ya, corta = self._ya[1], self._corta
+        for c in comienzos:
+            if c not in ya:
+                ya[c] = self._varios.submit(self._empezar_con, oido, c)
+        vivos = [(ya[c].result(), lista) for c in comienzos]
+        completos: list[tuple[float, Camino, list]] = []
+        while vivos:
+            nuevos = []
+            for c, rama in vivos:
+                if ENTERA in rama:  # el nombre tiene que acabar ahí: «Juan» no es el comienzo de «Juanda»
+                    completos.append((c.puntos + float(np.where(corta, -np.inf, c.sigue).max()), c, rama[ENTERA]))
+                nuevos += [(c.puntos + float(c.sigue[p]), p, c, sigue) for p, sigue in rama.items() if p != ENTERA]
+            nuevos.sort(key=lambda x: -x[0])
+            mejor = max([*(n[0] for n in nuevos[:1]), *(x[0] for x in completos)], default=0.0)
+            vivos, pasos = [], []
+            for puntos, pedazo, c, rama in nuevos[:ancho]:
+                if puntos < mejor - lejos:
+                    break
+                vivos.append((Camino([*c.dicho, pedazo], puntos), rama))
+                pasos.append((vivos[-1][0], [pedazo], c.memoria, oido))
+            list(self._varios.map(lambda x: self._seguir(*x), pasos))
+        completos.sort(key=lambda x: -x[0])
+
+        def entera(x: tuple[float, Camino, list]) -> tuple[float, str]:
+            c, van = x[1], len(x[1].dicho)
+            pedazo = int(np.where(corta, -np.inf, c.sigue).argmax())
+            c = Camino([*c.dicho, pedazo], c.puntos + float(c.sigue[pedazo]), memoria=c.memoria)
+            if pedazo == FIN:
+                return c.puntos, ""
+            self._seguir(c, [pedazo], c.memoria, oido)
+            puntos = self._terminar(c, oido)[1]
+            return puntos, self._texto(c.dicho[van:])
+        mejores: dict = {}
+        for (puntos, sigue), (_, _, valores) in zip(self._varios.map(entera, completos[:cuantos]), completos):
+            for v in valores:
+                mejores[v] = max((puntos, sigue), mejores.get(v, (puntos, sigue)))
+        tope = ya[None].result()[1]
+        return sorted(((p - tope, v, sigue) for v, (p, sigue) in mejores.items()), key=lambda x: -x[0])

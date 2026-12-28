@@ -540,6 +540,19 @@ class Oido:
             modelo = self._con_modelo()
             return modelo.elegir(sonido, armar(modelo))
 
+    def versiones(self, orden: str) -> list[str]:
+        """Las formas en que se pudo oír lo último que le dijeron, con su nombre si la nombró. Nada, si lo escribió."""
+        return self._ultima[0] if self.oyo(orden) else []
+
+    def en_su_sitio(self, orden: str, comienzos: list[str], nombres: list[tuple[str, object]], **como) -> list[tuple[float, object, str]]:
+        """Qué nombres suenan más en un sitio de lo último que le dijeron. Ver `Escucha.en_su_sitio`."""
+        if not (comienzos and nombres and self.oyo(orden)):
+            return []
+        sonido = self._ultima[1]
+        with self._turno:
+            modelo = self._con_modelo()
+            return modelo.en_su_sitio(sonido, comienzos, modelo.lista(nombres), **como)
+
     def _adelantar(self, audio: np.ndarray, inicio: float) -> Oida | None:
         """En otro hilo, mientras se confirma que ya terminó de hablar. Si sigue hablando, se tira."""
         try:

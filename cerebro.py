@@ -40,6 +40,7 @@ import juegos
 import memoria
 import mensajes
 import pronuncia
+import quiso
 import reglas
 import sistema
 import tiempos
@@ -129,9 +130,10 @@ Lo que escribes se lee en voz alta por los parlantes, así que también te oye q
 - Si un mensaje empieza con [Lo dijo susurrando] o algo parecido, así sonó su voz frente a como suele hablarte. Es una pista: lo que manda son sus palabras. Si susurra, contesta en una sola frase corta y suave. Si trae energía o habla rápido, acompáñala cuando es alegría y ve al grano con calma cuando es prisa o frustración. Nunca menciones su tono, su ánimo ni que lo notaste, salvo que te lo pregunte.
 - [Sin decir tu nombre] es lo que captó el micrófono justo después de que hablaste. Casi siempre te está respondiendo: contéstale normal, aunque sea corto. Si son sonidos o palabras que no forman una idea, o se lo dice a otra persona, responde solo con un punto, sin explicar por qué. Nunca digas que no escuchaste bien ni pidas que repita: si era contigo, te llamará.
 - [Te interrumpió] es que habló encima de ti, y te callaste sin terminar. Contesta a lo que dijo, sin disculparte ni comentar la interrupción. Si quiere que sigas, retoma donde ibas sin repetir lo que ya habías dicho. Si se lo decía a otra persona, responde solo con un punto.
-- Lo que recibes viene de un reconocimiento de voz y puede traer palabras mal transcritas o pegadas, sobre todo nombres de canciones: «ponumble de Kendrick» es «pon HUMBLE de Kendrick». Una nota de «cuatro con cinco» es 4,5 sobre 5. Interpreta la intención; si el error cambiaría lo que vas a hacer, pregunta.
+- Lo que recibes viene de un reconocimiento de voz y puede traer palabras mal transcritas o pegadas, sobre todo nombres de canciones: «ponumble de Kendrick» es «pon HUMBLE de Kendrick». Una nota de «cuatro con cinco» es 4,5 sobre 5. Entiende lo que quiere decir, no lo que quedó escrito: usa lo que venían hablando, lo que suele pedirte y para qué sirven tus herramientas. La primera palabra a veces se pierde o cambia: «es una playlist con esto» es «haz una playlist con esto», «born without me de Eminem» es «pon Without Me de Eminem», y «[…] a Juan que ya voy», «dile a Juan que ya voy». Si una lectura tiene sentido y las demás no, hazla sin preguntar. Pregunta solo si quedan dos igual de probables y equivocarte le costaría algo, y pregunta por esas dos: «¿a Laura Gómez o a Laura Ruiz?», nunca «¿qué dijiste?».
 - [También se pudo oír: …] son otras versiones de esa misma frase, no cosas que añadió. Escoge la que tenga sentido, o el nombre real que mejor suene a todas: «pon Starboy de The Wigan» es Starboy, de The Weeknd. A las herramientas dales el nombre bien escrito. Nunca comentes que lo oíste mal ni menciones las versiones.
 - [Si pedía una canción, por cómo sonó puede ser: …] son canciones que existen y suenan parecido a lo que dijo, de la más probable a la menos. Si pedía música, pon la que mejor encaje con sus palabras; si pedía otra cosa, no hagas caso.
+- [Por cómo sonó: …] son nombres reales de sus contactos, apps o archivos, comparados con el sonido de su voz: valen más que lo escrito. Sin «puede ser», es ese: dáselo así a la herramienta, sin preguntar ni comentarlo. Con «puede ser», escoge por lo que está pidiendo y por lo que venían hablando; si vas a mandarle algo a alguien y no queda claro, pregunta antes con el nombre: «¿a Laura Gómez?». Si pedía otra cosa, no hagas caso.
 - [Venía diciendo: …, y siguió tras una pausa] es una sola idea partida en dos: contesta al conjunto. Si ya hiciste algo por la primera parte, no lo repitas. Si lo que sigue no tiene que ver y parece dicho a otra persona, ignóralo y contesta a lo primero.
 - Si te corrige un nombre o una palabra que oíste mal, hazlo bien y apréndela con aprender_palabra, con lo que te había llegado, sin anunciarlo.{como_habla}
 
@@ -297,6 +299,7 @@ class Conversacion:
         self.sola = False  # si está empezando ella la conversación
         self.remoto = False  # si este pedido llegó del celular
         self.sospechas: list[str] = []  # canciones que pudo haber pedido, por cómo sonó
+        self.pistas: tuple[str, list[quiso.Pista]] = "", []  # y en qué frase, qué gente, apps y archivos nombró
         self.hecho: list[str] = []  # lo resuelto sin Claude, para contárselo en el próximo mensaje
 
     async def responder(self, texto: str, como: str = "", sin_nombre: bool = False, otras: list[str] = (), sigue: str = "",
@@ -307,7 +310,7 @@ class Conversacion:
         self.dicho = [*self.dicho[-2:], f"{sigue} {texto}".strip()]
         try:
             if self.conectada:
-                self.sospechas = []
+                self.sospechas, self.pistas = [], ("", [])
                 if sigue or not await self._atajo(texto, otras):
                     await self._claude(texto, como, sin_nombre, otras, sigue, suya, encima)
             else:
@@ -327,9 +330,58 @@ class Conversacion:
         self.sospechas = [canciones.pedido(c) for c in posibles]
         return ("poner_musica", {"busqueda": canciones.pedido(cual)}) if cual else None
 
+    async def _varias_canciones(self, texto: str, trozos: list[str]) -> bool:
+        """«Pon X y después Y»: la primera suena ya y las demás van detrás. Si alguna no se sabe cuál es, esa la decide Claude."""
+        buscadas, puestas, dudas = canciones.varias(texto, trozos), [], []
+        for trozo in trozos:
+            try:
+                cual, posibles = await asyncio.to_thread(next, buscadas)
+            except Exception:
+                logging.exception("Al reconocer varias canciones")
+                return False
+            if self.cortada:
+                return True
+            if dudas or not cual:  # en orden: la que sigue a una duda espera
+                dudas.append(canciones.pedido(cual) if cual else " o ".join(posibles) or f"«{trozo}», que no se encontró")
+                continue
+            pedido = canciones.pedido(cual)
+            resultado, error = await self.accion(*(("cola_de_musica", {"accion": "agregar", "cuales": [pedido]}) if puestas
+                                                   else ("poner_musica", {"busqueda": pedido})))
+            if self.cortada:
+                return True
+            if error:
+                await self._error(resultado)
+                return True
+            puestas.append(pedido)
+        if puestas:
+            self.hecho = [*self.hecho[-5:], f"El usuario dijo «{texto}» y se puso {puestas[0]}" + (f", y quedó en la cola {'; '.join(puestas[1:])}" if puestas[1:] else "")]
+        self.sospechas = [f"{'la que falta' if puestas else 'en orden'}: {d}" for d in dudas]
+        if not dudas:
+            siguen = [p.split(" de ")[0] if len(puestas) > 2 else p for p in puestas[1:]]
+            await self.enviar({"tipo": "texto", "texto": f"Then {', then '.join(siguen)}." if self.idioma == "en" else f"Después va {' y luego '.join(siguen)}."})
+        return not dudas
+
+    async def _nombres(self, texto: str) -> list[quiso.Pista]:
+        """La gente, las apps y los archivos suyos que nombró, por cómo sonó."""
+        if self.pistas[0] != texto:
+            try:
+                self.pistas = texto, await asyncio.to_thread(quiso.buscar, texto)
+            except Exception:  # sin pistas, como antes
+                logging.exception("Al buscar los nombres que dijo")
+                self.pistas = texto, []
+        return self.pistas[1]
+
     async def _atajo(self, texto: str, otras: list[str] = ()) -> bool:
         """Resuelve lo simple sin Claude. Si no sale bien, se lo deja a él."""
+        if not vgc.en_partida() and (trozos := canciones.partes(texto)):
+            return await self._varias_canciones(texto, trozos)
         orden = atajos.buscar(texto)
+        if not orden and quiso.abre_algo(texto) or orden and (orden[0] == "abrir_aplicacion" or orden[0] == "controlar_ventana" and orden[1]["nombre"]):
+            app = next((p for p in await self._nombres(texto) if p.que == "app" and p.seguro), None)
+            if app and orden:
+                orden = orden[0], orden[1] | {"nombre": app.nombres[0]}
+            elif app:
+                orden = "abrir_aplicacion", {"nombre": app.nombres[0]}
         cancion = orden[1]["busqueda"] if orden and orden[0] == "poner_musica" and "tipo" not in orden[1] else "" if not orden and canciones.puede_ser(texto) else None
         if cancion is not None:
             orden = None if vgc.en_partida() else await self._cancion(texto, otras, cancion)  # «pon viento afín» no es una canción
@@ -506,6 +558,7 @@ class Conversacion:
         # Con su nombre en cada mensaje, Claude lo repetía en cada respuesta.
         habla = f", habla {quien}" if visita else f", vuelve a hablar {quien}" if volvio else ""
         ocupado = juegos.activo or vgc.en_partida()
+        pistas = "" if visita or ocupado else quiso.para_claude(await self._nombres(texto))
         tema = "" if visita or ocupado else await self._pendiente(texto, ahora)
         # Con la fecha en cada mensaje, la comentaba en cada respuesta.
         dia, self.dia = "" if self.dia == str(ahora.date()) else f"{DIAS[ahora.weekday()]} {ahora:%Y-%m-%d} ", str(ahora.date())
@@ -528,7 +581,8 @@ class Conversacion:
                        "mandar_al_celular] " if self.remoto else "") + (f"[Lo dijo {como}] " if como else "") + ("[Te interrumpió] " if encima else "[Sin decir tu nombre] " if sin_nombre and not sigue else "") \
             + (f"[Venía diciendo: «{sigue}», y siguió tras una pausa] " if sigue else "") + texto \
             + (f" [También se pudo oír: {' / '.join(f'«{o}»' for o in otras)}]" if otras else "") \
-            + (f" [Si pedía una canción, por cómo sonó puede ser: {' / '.join(self.sospechas)}]" if self.sospechas and not visita else "")
+            + (f" [Si pedía una canción, por cómo sonó puede ser: {' / '.join(self.sospechas)}]" if self.sospechas and not visita else "") \
+            + (f" {pistas}" if pistas else "")
         if self.hecho:  # si no, no sabría a qué se refiere «esa canción» o «ciérralo»
             mensaje = "[Antes, sin consultarte: " + " / ".join(self.hecho) + ". Eso ya quedó: contesta a lo que sigue.]\n" + mensaje
         self.hecho, self.hizo = [], []
@@ -654,6 +708,8 @@ class Conversacion:
         id_ = uuid.uuid4().hex
         resumen = next((", ".join(Path(str(x)).name for x in v) if isinstance(v, list) else str(v) for v in argumentos.values() if v), "")[:120]
         aviso = {"tipo": "accion", "id": id_, "nombre": nombre, "resumen": resumen}
+        if nombre == "controlar_ventana" and h.normalizar(argumentos.get("nombre", "")) == h.normalizar(self.nombre):  # ella no es una ventana de las suyas
+            nombre, argumentos = "arreglarse", {"accion": "esconderse" if argumentos["accion"] in ("minimizar", "cerrar") else "aparecer"}
         self._uso(nombre)
         ajeno_el_programa = nombre != "usar_programa" or conectores.trae_ajeno(argumentos.get("programa", ""))
         if nombre == "usar_programa" and conectores.es_privado(argumentos.get("programa", "")):

@@ -21,6 +21,7 @@ from cosas import BOTON, CAMPO, CELDA, TITULO, Cosa
 
 AGENDA = CASA / ".lena" / "contactos.json"
 LISTA = CASA / ".lena" / "whatsapp.json"
+recientes: dict[str, float] = {}  # a quién le escribió hace poco, y cuándo
 
 
 def _agenda() -> dict[str, str]:
@@ -452,6 +453,7 @@ def enviar_whatsapp(contacto: str, texto: str, archivos: list[Path] = ()) -> str
     if fue_ofrecido(nombre) and sigue_la_duda(texto) and _sin_adornos(_Duda.dijo) != _sin_adornos(nombre):
         AGENDA.write_text(json.dumps(_agenda() | {_Duda.dijo.strip(): nombre}, ensure_ascii=False, indent=2), encoding="utf-8")  # la próxima no pregunta
     _Duda.hasta = 0.0
+    recientes[nombre] = time.monotonic()
     que = ", ".join(p.name for p in archivos) or "el mensaje"
     a_quien = "su propio chat" if es_el_mismo(contacto) else nombre
     # Con archivos, o si el contacto se llama distinto a como lo dijo, que sepa qué salió y a quién.

@@ -235,6 +235,9 @@ class Ventana(QWebEngineView):
     def mudarse(self, a_donde: str) -> None:
         if a_donde in ("esconderse", "aparecer"):
             self.cuerpo.mostrar(a_donde == "aparecer")
+            if a_donde == "aparecer":  # «ponte por encima»: por si alguna ventana la tapó
+                self.al_frente = 0, False
+                self.colocar()
             return
         pantalla = self.screen().availableGeometry()
         izquierda, derecha = pantalla.left() + 16, pantalla.right() - self.width() - 16
