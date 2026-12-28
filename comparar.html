@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Comparar voces para Lena</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; background: #141318; color: #eceaf0; max-width: 900px; margin: auto; padding: 28px 18px 60px }
+  h1 { font-size: 26px; margin: 0 0 4px }
+  h2 { font-size: 19px; margin: 34px 0 2px }
+  p { color: #b3afbd; margin: 0 }
+  a { color: #ff9db4 }
+  button, input { font: inherit; color: inherit; background: #26232e; border: 1px solid #45414f; border-radius: 8px; padding: 8px 14px }
+  button { cursor: pointer }
+  button:hover { background: #322e3c }
+  :focus-visible { outline: 2px solid #ff7d9c; outline-offset: 1px }
+  [aria-pressed=true] { background: #b82f52; border-color: #b82f52 }
+  #barra { position: sticky; top: 0; z-index: 1; background: #141318; padding: 14px 0 10px; border-bottom: 1px solid #34313d; margin-top: 14px }
+  #frases { display: flex; flex-wrap: wrap; gap: 8px }
+  #dice { margin-top: 10px; color: #eceaf0 }
+  #estado { min-height: 1.5em }
+  #estado.mal { color: #ffb3a7 }
+  ul { list-style: none; padding: 0; margin: 12px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px }
+  ul li { display: flex; gap: 6px }
+  .voz { flex: 1; text-align: left }
+  .voz small { display: block; color: #a9a4b5; line-height: 1.35 }
+  .voz[aria-pressed=true] small { color: #fff }
+  .estrella { font-size: 20px; padding: 0 13px }
+  .clave, .permiso { margin-top: 12px; padding: 14px 16px; border: 1px solid #45414f; border-radius: 10px; background: #1b1922 }
+  .clave ol, .permiso ol { margin: 0 0 12px; padding-left: 20px; color: #d4d0dc }
+  .clave form { display: flex; flex-wrap: wrap; gap: 8px }
+  .clave input { flex: 1 1 240px; min-width: 0 }
+  .olvidar, .mas { margin-top: 12px; font-size: 14px; padding: 5px 12px }
+  [hidden] { display: none !important }
+</style>
+
+<h1>Comparar voces para Lena</h1>
+<p>Elige una frase y pulsa cada voz. Todas suenan al mismo volumen. Marca con la estrella las que te gusten.</p>
+
+<div id="barra">
+  <div id="frases" role="group" aria-label="Frase"></div>
+  <p id="dice"></p>
+  <p id="estado" role="status">Cargando…</p>
+</div>
+
+<section id="azure" hidden>
+  <h2>La de Azure</h2>
+  <ul></ul>
+</section>
+
+<section id="fish">
+  <h2>Fish Audio</h2>
+  <p class="nota"></p>
+  <div class="clave">
+    <ol>
+      <li>Crea tu cuenta en <a href="https://fish.audio/app/api-keys/" target="_blank" rel="noreferrer">fish.audio</a> y entra en «API Keys».</li>
+      <li>Pulsa «Create API Key», activa el permiso «Text to Speech» y copia la clave: solo sale una vez.</li>
+      <li>Pégala aquí. No hace falta poner saldo: esta página usa solo la versión gratis.</li>
+    </ol>
+    <form><input type="password" autocomplete="off" spellcheck="false" aria-label="Clave de Fish Audio" placeholder="Clave de Fish Audio"><button>Guardar</button></form>
+  </div>
+  <div class="permiso" hidden>
+    <ol>
+      <li>Abre <a href="https://fish.audio/app/api-keys/" target="_blank" rel="noreferrer">tus claves en fish.audio</a> y pulsa «Edit» en la que creaste.</li>
+      <li>Activa «Text to Speech». Si no lo ves, pulsa antes «Customize».</li>
+      <li>Pulsa «Save changes», espera un minuto y vuelve aquí. La clave es la misma, no hay que pegarla otra vez.</li>
+    </ol>
+    <button type="button">Ya lo activé</button>
+  </div>
+  <ul></ul>
+  <button type="button" class="olvidar" hidden>Olvidar la clave</button>
+</section>
+
+<section id="inworld">
+  <h2>Inworld</h2>
+  <p class="nota"></p>
+  <div class="clave">
+    <ol>
+      <li>Crea tu cuenta en <a href="https://platform.inworld.ai/api-keys" target="_blank" rel="noreferrer">platform.inworld.ai</a> y entra en «API Keys».</li>
+      <li>Pulsa «Create Inworld API key», deja el tipo normal y copia la clave: solo sale una vez.</li>
+      <li>Pégala aquí. Trae hasta 70 minutos de voz gratis.</li>
+    </ol>
+    <form><input type="password" autocomplete="off" spellcheck="false" aria-label="Clave de Inworld" placeholder="Clave de Inworld"><button>Guardar</button></form>
+  </div>
+  <ul></ul>
+  <button type="button" class="mas" hidden></button>
+  <button type="button" class="olvidar" hidden>Olvidar la clave</button>
+</section>
+
+<script>
+const $ = s => document.querySelector(s);
+const PRIMERAS = 18;
+const audios = new Map(), sonido = new Audio();
+let datos, frase = "saludo", actual = null, pedido = 0, todas = false;
+let favoritas = new Set();
+try { favoritas = new Set(JSON.parse(localStorage.getItem("favoritas") || "[]")); } catch {}
+
+function decirEstado(texto, mal = false) {
+  $("#estado").textContent = texto;
+  $("#estado").classList.toggle("mal", mal);
+}
+
+async function pedir(orden, cuerpo = {}) {
+  let r;
+  try {
+    r = await fetch("/" + orden, { method: "POST", headers: { "Content-Type": "application/json", "X-Lena": "1" }, body: JSON.stringify(cuerpo) });
+  } catch {
+    throw new Error("La página se cerró por dentro. Ábrela otra vez desde «Comparar voces», en el escritorio.");
+  }
+  if (!r.ok) throw new Error((await r.json()).error);
+  return r;
+}
+
+const usaMuestra = servicio => servicio === "fish" && !datos.fish_habla;
+
+async function sonar(servicio, voz) {
+  const mio = ++pedido, cual = usaMuestra(servicio) ? "muestra" : frase, id = [servicio, voz.id, cual].join("|");
+  sonido.pause();
+  actual = servicio + "|" + voz.id;
+  marcar();
+  try {
+    if (!audios.has(id)) {
+      decirEstado(`Preparando ${voz.nombre}…` + (servicio === "fish" && cual !== "muestra" ? " Lo gratis de Fish Audio tarda unos 15 segundos." : ""));
+      const r = await pedir("decir", { servicio, voz: voz.id, frase: cual });
+      audios.set(id, { url: URL.createObjectURL(await r.blob()), tardo: Number(r.headers.get("X-Tardo")) });
+    }
+    if (mio !== pedido) return;
+    const { url, tardo } = audios.get(id);
+    sonido.src = url;
+    await sonido.play();
+    if (mio !== pedido) return;
+    decirEstado(`Sonando ${voz.nombre}. ` + (cual === "muestra"
+      ? "Es una muestra del catálogo, dice otra cosa."
+      : `Tardó ${tardo.toFixed(1).replace(".", ",")} s en llegar.`));
+  } catch (e) {
+    if (mio !== pedido) return;
+    actual = null;
+    marcar();
+    decirEstado(e.name === "NotAllowedError" ? "Zen bloqueó el sonido. Permítelo en el icono junto a la dirección y pulsa otra vez." : e.message, true);
+  }
+}
+sonido.onended = () => { actual = null; marcar(); decirEstado("Pulsa otra voz, o cambia de frase."); };
+
+function marcar() {
+  for (const b of document.querySelectorAll(".voz")) b.setAttribute("aria-pressed", b.dataset.id === actual);
+  for (const b of document.querySelectorAll("#frases button")) b.setAttribute("aria-pressed", b.dataset.frase === frase);
+  $("#dice").textContent = "Dice: " + datos.frases[frase][1].replace("«", "“").replace("»", "”");
+}
+
+function fila(servicio, voz) {
+  const li = document.createElement("li"), b = document.createElement("button"), e = document.createElement("button"), id = servicio + "|" + voz.id;
+  const detalle = document.createElement("small");
+  b.className = "voz";
+  b.dataset.id = id;
+  b.textContent = voz.nombre;
+  detalle.textContent = voz.detalle;
+  b.append(detalle);
+  b.onclick = () => sonar(servicio, voz);
+  e.className = "estrella";
+  const pintar = () => {
+    const si = favoritas.has(id);
+    e.textContent = si ? "★" : "☆";
+    e.setAttribute("aria-label", (si ? "Quitar de favoritas: " : "Marcar como favorita: ") + voz.nombre);
+  };
+  e.onclick = () => {
+    favoritas.has(id) ? favoritas.delete(id) : favoritas.add(id);
+    try { localStorage.setItem("favoritas", JSON.stringify([...favoritas])); } catch {}
+    pintar();
+  };
+  pintar();
+  li.append(b, e);
+  return li;
+}
+
+function pintar() {
+  $("#frases").replaceChildren(...Object.entries(datos.frases).map(([k, [nombre]]) => {
+    const b = document.createElement("button");
+    b.textContent = nombre;
+    b.dataset.frase = k;
+    b.onclick = () => { frase = k; marcar(); };
+    return b;
+  }));
+  $("#azure").hidden = !datos.azure.length;
+  for (const s of ["azure", "fish", "inworld"]) {
+    const lista = s === "inworld" && !todas ? datos[s].slice(0, PRIMERAS) : datos[s];
+    $(`#${s} ul`).replaceChildren(...lista.map(v => fila(s, v)));
+    if (s === "azure") continue;
+    $(`#${s} .clave`).hidden = datos.claves[s];
+    $(`#${s} .olvidar`).hidden = !datos.claves[s];
+  }
+  $("#fish .permiso").hidden = !datos.claves.fish || datos.fish_habla;
+  $("#fish .nota").textContent = datos.claves.fish && !datos.fish_habla
+    ? "Tu clave vale, pero le falta el permiso para hablar. Mientras tanto suena la muestra de cada voz."
+    : datos.claves.fish
+    ? "Clave guardada. Sus términos les permiten entrenar con el texto que reciben; estas frases no tienen datos tuyos."
+    : "Sin clave puedes oír la muestra de cada voz. Con tu clave dirá las mismas frases que las demás.";
+  $("#inworld .nota").textContent = datos.claves.inworld ? `Clave guardada. ${datos.inworld.length} voces femeninas, en inglés o español latino.` : "Sus voces solo se pueden oír con una clave.";
+  const mas = $("#inworld .mas");
+  mas.hidden = todas || datos.inworld.length <= PRIMERAS;
+  mas.textContent = `Ver las otras ${datos.inworld.length - PRIMERAS}`;
+  marcar();
+}
+$("#fish .permiso button").onclick = async () => {
+  decirEstado("Mirando los permisos de tu clave…");
+  try {
+    datos = await (await pedir("estado")).json();
+    pintar();
+    decirEstado(datos.aviso || (datos.fish_habla ? "Listo, Fish Audio ya puede hablar. Pulsa una voz." : "Todavía no aparece el permiso. Puede tardar un minuto en llegar."), !datos.fish_habla);
+  } catch (e) { decirEstado(e.message, true); }
+};
+$("#inworld .mas").onclick = () => { todas = true; pintar(); };
+
+for (const s of ["fish", "inworld"]) {
+  const formulario = $(`#${s} form`), campo = $(`#${s} input`), boton = $(`#${s} form button`), nombre = s === "fish" ? "Fish Audio" : "Inworld";
+  const cambiar = async clave => {
+    boton.disabled = true;
+    decirEstado(clave ? `Comprobando la clave con ${nombre}…` : "Olvidando la clave…");
+    try {
+      datos = await (await pedir("clave", { servicio: s, clave })).json();
+      pintar();
+      decirEstado(clave ? `Clave de ${nombre} guardada, cifrada en este PC. Pulsa una voz.` : `Clave de ${nombre} olvidada.`);
+    } catch (e) { decirEstado(e.message, true); }
+    boton.disabled = false;
+  };
+  formulario.onsubmit = e => {
+    e.preventDefault();
+    const clave = campo.value.trim();
+    campo.value = "";
+    if (clave) cambiar(clave);
+  };
+  $(`#${s} .olvidar`).onclick = () => cambiar("");
+}
+
+(async () => {
+  try {
+    datos = await (await pedir("estado")).json();
+    pintar();
+    decirEstado(datos.aviso || "Pulsa una voz.", Boolean(datos.aviso));
+  } catch (e) { decirEstado(e.message, true); }
+})();
+</script>
+</html>

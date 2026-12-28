@@ -1,0 +1,10 @@
+{"nombre": "Nuclear", "para": "lo que cola_de_musica no hace con el reproductor: cuánto y qué ha oído, favoritos, listas, novedades y sus páginas", "tipo": "ordenes",
+ "necesita": ["{programas}/Nuclear/nuclear-music-player.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/resto.py"], "segundos": 60, "internet": true, "ajeno": true, "privado": false,
+ "libres": ["que_sabe", "como", "mirar", "cambiar"], "leen": ["mirar"],
+ "consejo": "Primero que_sabe con una parte, luego como con el método, y ahí mirar o cambiar. «¿Qué he oído este mes?» es History.getSummary con {\"period\": \"month\"}.",
+ "acciones": {
+  "que_sabe": {"dice": "Los métodos de una parte", "orden": ["que", "{parte}"], "datos": {"parte": {"tipo": "opcion", "entre": ["Queue", "Playback", "Favorites", "Playlists", "History", "Lyrics", "Metadata", "Dashboard", "Navigation"]}}},
+  "como": {"dice": "Qué datos pide un método", "orden": ["como", "{metodo}"], "datos": {"metodo": {"dice": "Como History.getSummary"}}},
+  "mirar": {"dice": "Usa un método que solo consulta", "orden": ["mirar", "{metodo}", "{datos}"], "datos": {"metodo": {}, "datos": {"si_falta": "{}", "dice": "Sus datos, como un objeto JSON escrito en texto"}}},
+  "cambiar": {"dice": "Usa un método que cambia algo", "orden": ["cambiar", "{metodo}", "{datos}"], "datos": {"metodo": {}, "datos": {"si_falta": "{}", "dice": "Igual"}}},
+  "borrar": {"dice": "Usa un método que borra listas, favoritos o historial", "orden": ["borrar", "{metodo}", "{datos}"], "datos": {"metodo": {}, "datos": {"si_falta": "{}", "dice": "Igual"}}}}}

@@ -1,0 +1,158 @@
+/* Flota sobre cualquier fondo: cada superficie es opaca y oscura, y el resto deja ver el escritorio. */
+:root {
+  color-scheme: dark;
+  --fondo: #18141b;
+  --hueco: #251f29;
+  --linea: #3d3442;
+  --texto: #f6eff0;
+  --tenue: #b9abb6;
+  --acento: #ff4d6d;
+  --sobre-acento: #2a040c;
+  font: 15px/1.45 Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: transparent; color: var(--texto); user-select: none; }
+#personaje { position: fixed; inset: 0; width: 100%; height: 100%; }
+#personaje { transition: opacity .15s; }
+#personaje.tenue { opacity: .15; }
+#personaje.agarrable { cursor: grab; }
+#personaje.agarrable:active { cursor: grabbing; }
+
+#adornos { position: fixed; inset: 0; overflow: hidden; pointer-events: none; text-shadow: 0 0 3px var(--fondo), 0 0 3px var(--fondo); }
+.corazon { position: absolute; font-size: 26px; line-height: 1; color: var(--acento); animation: subir 1.4s ease-out forwards; }
+#sueno { position: absolute; font-weight: 700; color: var(--texto); }
+#sueno span { position: absolute; opacity: 0; animation: subir 3.6s ease-out infinite; }
+#sueno span:nth-child(1) { font-size: 18px; }
+#sueno span:nth-child(2) { left: 14px; top: -20px; font-size: 24px; animation-delay: 1.2s; }
+#sueno span:nth-child(3) { left: 32px; top: -46px; font-size: 32px; animation-delay: 2.4s; }
+@keyframes subir { 0% { opacity: 0; transform: translateY(12px); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateY(-34px); } }
+@media (prefers-reduced-motion: reduce) { @keyframes subir { 0%, 100% { opacity: 0; } 25%, 75% { opacity: 1; } } }
+
+#frente {
+  position: fixed; inset: auto 12px 12px; max-height: calc(100% - 24px);
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+}
+.tarjeta { pointer-events: auto; background: var(--fondo); border: 1px solid var(--linea); border-radius: 18px; }
+
+button, input { font: inherit; color: inherit; }
+button {
+  min-height: 40px; padding: 0 16px; border: 1px solid var(--linea); border-radius: 12px;
+  background: var(--hueco); font-weight: 600; cursor: pointer;
+}
+button:hover { border-color: var(--tenue); }
+button:disabled { opacity: .6; cursor: default; }
+.principal { background: var(--acento); border-color: var(--acento); color: var(--sobre-acento); }
+.principal:hover { border-color: var(--texto); }
+:focus-visible { outline: 2px solid var(--texto); outline-offset: 2px; }
+.icono { flex: none; width: 36px; min-height: 36px; padding: 0; display: grid; place-items: center; border-color: transparent; background: none; }
+.icono:hover { background: var(--hueco); border-color: transparent; }
+.icono svg { width: 20px; height: 20px; }
+#microfono.apagado { color: var(--acento); }
+
+#globo { max-width: 100%; max-height: 172px; overflow-y: auto; padding: 10px 16px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+#globo.error { border-color: var(--acento); }
+#globo.aparte { color: var(--tenue); font-size: 14px; } /* lo que dijo el usuario o lo que está haciendo: no es ella hablando */
+
+/* Lo que está en marcha: un modo, una grabación, un juego. */
+#fichas { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0; list-style: none; }
+#fichas li { display: flex; align-items: center; min-height: 32px; padding: 1px 14px; font-size: 14px; }
+#fichas li:has(button) { padding-right: 2px; }
+#fichas li.viva::before { content: ""; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--acento); }
+#fichas .icono { width: 30px; min-height: 30px; margin-left: 4px; }
+#fichas .icono svg { width: 14px; height: 14px; }
+
+/* El menú: sale con clic derecho, junto al cursor. */
+#barra { position: fixed; display: flex; align-items: center; padding: 3px 5px 3px 14px; animation: desplegar .14s ease-out; }
+@keyframes desplegar { from { opacity: 0; transform: scale(.92); } }
+@media (prefers-reduced-motion: reduce) { #barra { animation: none; } }
+#estado { display: flex; align-items: center; gap: 8px; margin-right: 6px; white-space: nowrap; font-size: 14px; }
+#estado::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--tenue); }
+body[data-estado=atenta] #estado::before, body[data-estado=pensando] #estado::before,
+body[data-estado=hablando] #estado::before, body[data-estado=permiso] #estado::before { background: var(--acento); }
+
+#escribir { display: flex; width: 100%; padding: 4px 4px 4px 6px; }
+input:not([type=range]) { flex: 1; min-width: 0; min-height: 40px; padding: 0 10px; border: 0; border-radius: 12px; background: none; }
+input::placeholder { color: var(--tenue); opacity: 1; }
+
+#permiso { width: 100%; padding: 16px; border-color: var(--acento); }
+h2 { font-size: 16px; line-height: 1.3; font-weight: 650; }
+#permiso-motivo { margin-top: 4px; color: var(--tenue); overflow-wrap: anywhere; }
+#permiso-detalle {
+  margin: 12px 0; padding: 10px 12px; max-height: 180px; overflow: auto; border-radius: 10px; background: var(--hueco);
+  font: 13px/1.5 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+}
+#clase { width: 100%; padding: 16px; border-color: var(--acento); }
+#clase h2 { color: var(--tenue); font-size: 14px; }
+#clase-frase { margin: 10px 0; font-size: 20px; line-height: 1.4; }
+#clase-fallas { display: grid; gap: 8px; max-height: 190px; margin: 0 0 10px; padding: 0; overflow-y: auto; list-style: none; font-size: 14px; user-select: text; }
+#clase-fallas span { display: block; color: var(--tenue); }
+#clase-grupos:not([hidden]) { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 12px; }
+#clase-grupos button { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+#clase-grupos span { color: var(--tenue); font-weight: 400; white-space: nowrap; }
+#clase-grupos.lista { grid-template-columns: 1fr; max-height: 300px; overflow-y: auto; }
+#clase-grupos.lista button { overflow-wrap: anywhere; }
+#clase-libro { position: relative; max-height: 46vh; margin: 10px 0; padding-right: 8px; overflow-y: auto; font-size: 18px; line-height: 1.6; scrollbar-width: thin; scrollbar-color: var(--tenue) transparent; }
+#clase-libro p { margin: 0 0 .7em; }
+#clase-libro .leida { color: var(--tenue); opacity: .55; }
+#clase-libro .sigue { text-decoration: underline 2px var(--acento); text-underline-offset: 5px; }
+#clase-graba { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--tenue); font-size: 14px; }
+#clase-graba[hidden] { display: none; }
+#clase-graba::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--acento); }
+#clase-nota { min-height: 1.4em; margin-bottom: 10px; color: var(--tenue); font-size: 14px; }
+.botones { display: flex; justify-content: flex-end; gap: 8px; }
+
+#panel { display: flex; flex-direction: column; width: 100%; min-height: 0; max-height: 440px; }
+#panel header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 4px 16px; }
+#registro { list-style: none; padding: 0 16px 12px; overflow-y: auto; user-select: text; }
+#registro:empty::after { content: "Aquí verás lo que le pides y cada cosa que hace en tu PC."; color: var(--tenue); }
+#registro li { padding: 7px 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+#registro .usuario { color: var(--tenue); }
+#registro .error { color: #ff8fa3; }
+#registro .accion { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; padding: 8px 12px; margin: 4px 0; border-radius: 10px; background: var(--hueco); font-size: 14px; }
+.accion .resumen { grid-column: 1 / -1; color: var(--tenue); font-size: 13px; }
+.accion .resultado { color: var(--tenue); }
+.accion:is([data-estado=espera], [data-estado=fallo], [data-estado=negada]) .resultado { color: #ff8fa3; }
+
+/* Mi día: el horario, lo que hay por hacer y los gastos del mes. */
+#dia { padding: 0 16px 16px; overflow-y: auto; user-select: text; }
+#dia nav { display: flex; align-items: center; justify-content: space-between; margin: 0 -8px 4px; }
+#dia h3 { font-size: 15px; font-weight: 650; }
+#dia > h3, #dia-gastos h3 { margin: 18px 0 6px; }
+#dia :is(ol, ul) { display: grid; gap: 2px; padding: 0; list-style: none; }
+#dia-bloques li { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; min-height: 38px; padding: 4px 0 4px 10px; border-radius: 10px; }
+#dia-bloques .hora { color: var(--tenue); font-size: 13px; font-variant-numeric: tabular-nums; }
+#dia-bloques .ya { opacity: .55; }
+#dia-bloques .ahora { background: var(--hueco); }
+#dia-bloques .ahora .hora { color: var(--texto); }
+#dia-bloques .icono { width: 30px; min-height: 30px; opacity: 0; }
+#dia-bloques li:hover .icono, #dia-bloques .icono:focus-visible { opacity: 1; }
+#dia .icono svg { width: 16px; height: 16px; }
+#dia .que { overflow-wrap: anywhere; }
+#dia small { display: block; color: var(--tenue); font-size: 13px; }
+#dia .tarde { color: #ff8fa3; }
+#dia-bloques:empty::after { content: "Nada con hora. Dile: «los lunes tengo clase de 7 a 9»."; color: var(--tenue); }
+#dia-tareas:empty::after { content: "Nada pendiente."; color: var(--tenue); }
+#dia-tareas label { display: flex; align-items: flex-start; gap: 10px; padding: 6px 10px; border-radius: 10px; cursor: pointer; }
+#dia-tareas label:hover { background: var(--hueco); }
+#dia-tareas input { flex: none; width: 18px; min-height: 18px; margin: 2px 0 0; accent-color: var(--acento); }
+#dia-tareas .hecha .que { color: var(--tenue); text-decoration: line-through; }
+#dia-nueva { display: flex; margin-top: 6px; border-radius: 12px; background: var(--hueco); }
+#dia-gastos h3 { display: flex; justify-content: space-between; gap: 12px; }
+#dia-gastos h3 span:last-child, #dia-gastos .valor { font-variant-numeric: tabular-nums; }
+#dia-gastos li { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; padding: 4px 0; font-size: 14px; }
+#dia-gastos i { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--acento); }
+
+#ajustes { display: grid; gap: 16px; padding: 4px 16px 16px; overflow-y: auto; }
+#ajustes label { display: grid; gap: 4px; }
+#ajustes :is(input:not([type=range]), textarea) { background: var(--hueco); border: 1px solid var(--linea); }
+#ajustes select { font: inherit; font-size: 14px; color: inherit; min-height: 40px; padding: 0 8px; border-radius: 12px; background: var(--hueco); border: 1px solid var(--linea); }
+#ajustes option { background: #17141d; }
+#ajustes textarea { font: inherit; font-size: 14px; color: inherit; line-height: 1.45; padding: 10px 12px; border-radius: 10px; resize: vertical; }
+#ajustes .nota { margin: -8px 0 0; color: var(--tenue); font-size: 13px; }
+#ajustes .fila { display: flex; align-items: center; gap: 10px; }
+#ajustes input[type=checkbox] { flex: none; width: 20px; min-height: 20px; margin: 0; accent-color: var(--acento); }
+.horas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+input[type=range] { width: 100%; accent-color: var(--acento); }
+.cuenta { display: grid; gap: 10px; }
+#ajustes .codigo { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: .12em; font-variant-numeric: tabular-nums; user-select: text; }

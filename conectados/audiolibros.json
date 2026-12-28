@@ -1,0 +1,9 @@
+{"nombre": "Audiolibros", "para": "convertir un libro, PDF, Word o apunte en audio para oírlo después, un archivo por capítulo", "tipo": "ordenes",
+ "necesita": ["{programas}/FFmpeg/bin/ffmpeg.exe", "{casa}/.lena/modelos/supertonic/onnx/vector_estimator.onnx"], "comando": ["{python}", "-X", "utf8", "{aqui}/audiolibro.py", "{lena}"],
+ "segundos": 120, "internet": false, "ajeno": false, "privado": true, "libres": ["*"], "leen": ["como_va"],
+ "consejo": "Lo lee una voz del PC, sin internet y sin gastar créditos. Trabaja por detrás y avisa al terminar: no esperes ni preguntes a cada rato. Queda en Música/Audiolibros. Un libro con protección (DRM) no se puede. Si quiere que se lo leas ahora mismo en voz alta, eso no es este programa.",
+ "acciones": {
+  "empezar": {"dice": "Empieza, o sigue uno que quedó a medias", "orden": ["empezar", "{archivo}", "{voz}"],
+   "datos": {"archivo": {"tipo": "archivo", "dice": "epub, PDF, Word o texto"}, "voz": {"tipo": "opcion", "entre": ["femenina 1", "femenina 2", "femenina 3", "la de lena", "femenina 5"], "si_falta": "la de lena"}}},
+  "como_va": {"dice": "Cuánto lleva y cuánto le falta", "orden": ["como_va"]},
+  "parar": {"dice": "Lo detiene sin perder lo hecho", "orden": ["parar"]}}}

@@ -1,0 +1,6 @@
+{"nombre": "Video", "para": "editar videos y audios: cortar, unir, quitar silencios, subtítulos, vertical para redes, volumen, música, achicar, sacar el audio o una foto", "tipo": "mcp",
+ "necesita": ["{programas}/ffmpeg-skill/ffmpeg-skill.exe", "{programas}/FFmpeg/bin/ffmpeg.exe"], "comando": ["{programas}/ffmpeg-skill/ffmpeg-skill.exe", "mcp"],
+ "entorno": {"PATH": "{programas}/FFmpeg/bin;%PATH%", "FFMPEG_SKILL_ROOTS": "{casa}/Videos;{casa}/Downloads;{casa}/Music;{casa}/OneDrive",
+             "FFMPEG_SKILL_LISTENER": "\"{python}\" -X utf8 \"{aqui}/palabras.py\" {wav} {language:auto}", "FFMPEG_SKILL_CACHE": "{casa}/.lena/descargas/video"},
+ "segundos": 3600, "internet": false, "ajeno": false, "privado": true, "libres": ["*"], "pregunta_con": ["overwrite", "--overwrite"],
+ "consejo": "El original no se toca: sale un archivo nuevo al lado, con un nombre claro. Si no sabes cuál video es, búscalo primero con tus herramientas de archivos. Pide todo lo que quiere en una sola llamada a edit. Los subtítulos de lo que se dice van con captions: auto. Para animaciones con texto y figuras usa Animaciones; para editar a mano o con muchas pistas, Concat."}

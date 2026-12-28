@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fondo_icono">#4A2230</color>
+    <style name="Lena" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF6F8B</item>
+        <item name="android:windowBackground">#15111C</item>
+        <item name="android:statusBarColor">#15111C</item>
+        <item name="android:navigationBarColor">#15111C</item>
+        <item name="android:textColorPrimary">#F6F0F7</item>
+    </style>
+</resources>

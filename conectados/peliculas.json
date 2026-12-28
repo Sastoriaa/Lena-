@@ -1,0 +1,18 @@
+{"nombre": "Películas", "para": "poner y manejar películas, series y videos que tiene en el PC, y buscarles subtítulos y cuadrarlos", "tipo": "ordenes",
+ "necesita": ["{programas}/mpv/mpv.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/pelicula.py"], "segundos": 600, "internet": true, "ajeno": false, "privado": true,
+ "libres": ["*"], "leen": ["estado"],
+ "consejo": "Es para videos que ya están en el PC; busca el archivo primero con tus herramientas. Netflix, YouTube y demás van en el navegador. Al cerrarla recuerda en qué minuto iba. Los subtítulos se buscan por el nombre del archivo: si se llama «video1.mkv», propón cambiarle el nombre antes.",
+ "acciones": {
+  "poner": {"dice": "Pone un video, o una carpeta entera como lista. Si hay otro puesto, lo cambia", "orden": ["poner", "{video}", "{completa}"], "datos": {"video": {"tipo": "ruta"}, "completa": {"tipo": "opcion", "entre": ["si", "no"], "si_falta": "si", "dice": "Pantalla completa"}}},
+  "estado": {"dice": "Qué hay puesto, en qué minuto va, y qué audios y subtítulos trae", "orden": ["estado"]},
+  "pausar": {"dice": "Pausa", "orden": ["pausar"]}, "seguir": {"dice": "Quita la pausa", "orden": ["seguir"]},
+  "adelantar": {"dice": "Adelanta segundos; con signo menos, devuelve", "orden": ["adelantar", "{segundos}"], "datos": {"segundos": {"tipo": "numero"}}},
+  "ir_al_minuto": {"dice": "Salta a un minuto", "orden": ["ir_al_minuto", "{minuto}"], "datos": {"minuto": {"tipo": "numero"}}},
+  "volumen": {"dice": "De 0 a 130, solo el de la película", "orden": ["volumen", "{cuanto}"], "datos": {"cuanto": {"tipo": "numero"}}},
+  "siguiente": {"dice": "El que sigue en la carpeta", "orden": ["siguiente"]}, "anterior": {"dice": "El de antes", "orden": ["anterior"]},
+  "ver_subtitulos": {"dice": "Los muestra o los esconde", "orden": ["ver_subtitulos", "{mostrar}"], "datos": {"mostrar": {"tipo": "opcion", "entre": ["si", "no"]}}},
+  "otros_subtitulos": {"dice": "Pasa a los otros subtítulos que trae", "orden": ["otros_subtitulos"]}, "otro_audio": {"dice": "Pasa al otro idioma que trae", "orden": ["otro_audio"]},
+  "pantalla_completa": {"dice": "La pone o la quita", "orden": ["pantalla_completa", "{poner}"], "datos": {"poner": {"tipo": "opcion", "entre": ["si", "no"]}}},
+  "cerrar": {"dice": "La cierra y recuerda dónde iba", "orden": ["cerrar"]},
+  "subtitulos": {"dice": "Busca subtítulos en internet, los deja al lado del video y los cuadra", "orden": ["subtitulos", "{video}", "{idioma}"], "datos": {"video": {"tipo": "archivo"}, "idioma": {"tipo": "opcion", "entre": ["es", "en"], "si_falta": "es"}}},
+  "cuadrar": {"dice": "Corrige unos subtítulos que van adelantados o atrasados", "orden": ["cuadrar", "{video}", "{subtitulo}"], "datos": {"video": {"tipo": "archivo"}, "subtitulo": {"tipo": "archivo"}}}}}

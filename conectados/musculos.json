@@ -1,0 +1,4 @@
+{"nombre": "Músculos en movimiento", "para": "ver qué músculos trabajan al mover una articulación, en 3D", "tipo": "ordenes", "necesita": ["%ProgramFiles%/Zen Browser/zen.exe"],
+ "comando": ["%ProgramFiles%/Zen Browser/zen.exe"], "internet": true, "ajeno": false, "privado": false, "libres": ["*"], "leen": ["abrir"],
+ "consejo": "Es una página en inglés que esa persona maneja con el mouse; para nombres, relaciones y vasos sirve más el atlas.",
+ "acciones": {"abrir": {"dice": "La abre", "orden": ["https://robin38n.github.io/human-muscle-rig/"], "suelto": true}}}

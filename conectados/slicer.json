@@ -1,0 +1,9 @@
+{"nombre": "3D Slicer", "para": "ver tomografías y resonancias: casos públicos para practicar, o estudios suyos ya anónimos", "tipo": "ordenes", "necesita": ["%LOCALAPPDATA%/slicer.org/3D Slicer 5.12.4/Slicer.exe"],
+ "comando": ["%LOCALAPPDATA%/slicer.org/3D Slicer 5.12.4/Slicer.exe"], "internet": false, "ajeno": false, "privado": false, "libres": ["abrir", "caso_de_practica", "abrir_estudio"], "leen": ["abrir", "caso_de_practica", "abrir_estudio"],
+ "consejo": "Tarda como medio minuto en abrir. Solo puedes abrirlo con algo cargado, no manejarlo por dentro. Es para estudiar: nunca con imágenes de un paciente que se pueda identificar.",
+ "acciones": {
+  "abrir": {"dice": "Lo abre vacío", "orden": ["--no-splash"], "suelto": true, "queda": "Se está abriendo; tarda como medio minuto."},
+  "caso_de_practica": {"dice": "Baja un caso público y lo muestra. CTLiver y CTAAbdomenPanoramix sirven para abdomen; CTChest y CTACardio, para tórax; CTBrain y MRBrainTumor1, para neuro; MRProstate, para pelvis",
+   "orden": ["--no-splash", "--python-code", "import SampleData; SampleData.downloadSample('{caso}')"], "suelto": true, "queda": "Se está abriendo y bajando el caso; puede tardar un par de minutos.",
+   "datos": {"caso": {"tipo": "opcion", "entre": ["CTLiver", "CTAAbdomenPanoramix", "CTChest", "CTACardio", "CTBrain", "MRHead", "MRBrainTumor1", "MRBrainTumor2", "MRProstate"]}}},
+  "abrir_estudio": {"dice": "Abre un archivo de imagen médica que tenga", "orden": ["--no-splash", "{archivo}"], "suelto": true, "datos": {"archivo": {"tipo": "archivo", "dice": ".nrrd, .nii o .dcm"}}}}}

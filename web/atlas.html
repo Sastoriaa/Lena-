@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas de Lena</title>
+<link rel="stylesheet" href="atlas.css">
+<canvas id="lienzo" tabindex="0" aria-label="Modelo en 3D. Arrastra para girar, rueda para acercar, clic para saber qué es."></canvas>
+<aside>
+  <label for="buscar">Buscar una estructura</label>
+  <input id="buscar" type="search" autocomplete="off" placeholder="Por ejemplo, vesícula biliar">
+  <ul id="hallados"></ul>
+  <fieldset id="sistemas"><legend>Alrededor</legend></fieldset>
+  <div class="vistas" id="vistas"></div>
+</aside>
+<section id="ficha" aria-live="polite" hidden>
+  <h1></h1><p></p>
+  <div><button id="ver">Ver solo esta zona</button><button id="quitar">Quitar</button></div>
+</section>
+<p id="aviso" role="status">Cargando el atlas…</p>
+<footer>Modelos de <a href="https://www.z-anatomy.com" target="_blank" rel="noopener">Z-Anatomy</a> y BodyParts3D, CC BY-SA</footer>
+<script type="module" src="atlas.js"></script>
+</html>

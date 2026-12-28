@@ -1,0 +1,5 @@
+{"nombre": "Buscar dentro de documentos", "para": "encontrar un documento por lo que dice adentro (PDF, Word, PowerPoint, notas) en Documentos, Descargas y Escritorio", "tipo": "ordenes",
+ "necesita": ["{programas}/Kensaku/kensaku.exe", "{programas}/Kensaku-app/data/config.json"], "comando": ["{python}", "-X", "utf8", "{aqui}/contenido.py"], "segundos": 60, "internet": false, "ajeno": true, "privado": true, "libres": ["*"], "leen": ["buscar"],
+ "consejo": "Para encontrar un archivo por su nombre, buscar_archivos; esto es para lo que dice por dentro. Usa las palabras que estarían escritas ahí, pocas. No lee imágenes ni escaneados.",
+ "acciones": {"buscar": {"dice": "Los documentos que hablan de eso", "orden": ["{texto}", ["--tipo", "{tipo}"], ["--desde", "{desde}"], "--cuantos", "{cuantos}"],
+  "datos": {"texto": {}, "tipo": {"opcional": true, "dice": "Como pdf o docx"}, "desde": {"opcional": true, "dice": "Solo lo cambiado hace poco: 7d, 30d"}, "cuantos": {"tipo": "numero", "si_falta": 12}}}}}

@@ -1,0 +1,11 @@
+{"nombre": "Celular", "para": "hacer sonar el celular cuando no lo encuentra, pasarle archivos, enlaces o lo copiado, ver sus notificaciones y mandar un SMS", "tipo": "ordenes",
+ "comando": ["{python}", "-X", "utf8", "{aqui}/celular.py"], "segundos": 60, "internet": false, "ajeno": true, "privado": true,
+ "libres": ["estado", "sonar", "archivo", "texto", "portapapeles", "notificaciones"], "leen": ["estado", "notificaciones"],
+ "consejo": "Va por KDE Connect, dentro de su wifi. Si dice que no está instalado, explícale los pasos en una frase y no lo instales tú. Los mensajes de WhatsApp no van por aquí.",
+ "acciones": {
+  "estado": {"dice": "Qué celulares ve", "orden": ["estado"]}, "sonar": {"dice": "Lo hace sonar aunque esté en silencio", "orden": ["sonar"]},
+  "archivo": {"dice": "Le pasa un archivo del PC", "orden": ["archivo", "{archivo}"], "datos": {"archivo": {"tipo": "archivo"}}},
+  "texto": {"dice": "Le pasa un texto o abre allá un enlace", "orden": ["texto", "{texto}"], "datos": {"texto": {}}},
+  "portapapeles": {"dice": "Le pasa lo que está copiado en el PC", "orden": ["portapapeles"]},
+  "notificaciones": {"dice": "Las que tiene ahora", "orden": ["notificaciones"]},
+  "sms": {"dice": "Manda un mensaje de texto por su operador", "orden": ["sms", "{numero}", "{texto}"], "datos": {"numero": {}, "texto": {}}}}}

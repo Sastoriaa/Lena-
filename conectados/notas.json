@@ -1,0 +1,9 @@
+{"nombre": "Notas de Obsidian", "para": "sus notas y resúmenes: buscar, leer, crear y completar", "tipo": "ordenes", "necesita": ["%LOCALAPPDATA%/Programs/Obsidian/Obsidian.exe"],
+ "comando": ["{python}", "-X", "utf8", "{aqui}/notas.py"], "internet": false, "ajeno": true, "privado": true, "libres": ["*"], "leen": ["buscar", "leer", "abrir"],
+ "consejo": "Los enlaces entre notas van así: [[nombre de la nota]]. Antes de crear una de un tema, busca si ya existe y enlázala con las parecidas. Nada se borra ni se reemplaza desde aquí.",
+ "acciones": {
+  "buscar": {"dice": "Notas que tengan esas palabras", "orden": ["buscar", "{texto}"], "datos": {"texto": {}}},
+  "leer": {"dice": "Una nota completa", "orden": ["leer", "{nota}"], "datos": {"nota": {}}},
+  "escribir": {"dice": "Crea una nota nueva", "orden": ["escribir", "{nota}", "{texto}"], "datos": {"nota": {"dice": "Nombre, con carpeta si hace falta: Cirugía/Colecistitis"}, "texto": {"dice": "En Markdown", "con_guion": true}}},
+  "agregar": {"dice": "Agrega al final de una que ya existe", "orden": ["agregar", "{nota}", "{texto}"], "datos": {"nota": {}, "texto": {"dice": "En Markdown", "con_guion": true}}},
+  "abrir": {"dice": "Abre Obsidian, en una nota si se dice", "orden": ["abrir", ["{nota}"]], "datos": {"nota": {"opcional": true}}}}}

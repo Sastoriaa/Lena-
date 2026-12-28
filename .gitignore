@@ -1,0 +1,30 @@
+# De Python y del editor
+.venv/
+__pycache__/
+*.pyc
+.claude/
+
+# Claves, y datos de quien la usa: viven en ~/.lena y nunca van aquí
+*.clave
+*.keystore
+*.jks
+ajustes.json
+sobre_ti*.txt
+mi_voz.json
+*.db
+
+# Muestras y videos de prueba: pesan mucho, y las voces son de otras empresas
+*.mp4
+*.mp3
+*.wav
+voces/
+voces*.html
+apariencias.png
+
+# Lo que se arma o se descarga
+publica/
+*.apk
+*.tar
+*.tar.gz
+*.fbx
+conectados/*/ultimo.log

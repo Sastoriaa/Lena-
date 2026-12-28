@@ -1,0 +1,9 @@
+{"nombre": "Actividad", "para": "decirle en qué se le va el tiempo en el PC: cuánto estudió, jugó o estuvo en una página, hoy o en la semana", "tipo": "ordenes",
+ "necesita": ["{programas}/ActivityWatch/aw-tauri.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/actividad.py"], "segundos": 60, "internet": false, "ajeno": true, "privado": true,
+ "libres": ["*"], "leen": ["resumen", "cuanto"], "al_abrir": "prender_sola",
+ "consejo": "Anota solo, por detrás, qué ventana tiene delante; nada sale del PC. Cuéntalo en una o dos frases, sin regañar y sin leer títulos de ventanas personales. Para «cuánto estudié» usa cuanto con varias palabras, como los nombres de sus materias, sus PDF o «anki». No lo saques tú si no pregunta.",
+ "acciones": {
+  "resumen": {"dice": "Tiempo por programa y sus ventanas principales", "orden": ["resumen", "{cuando}"], "datos": {"cuando": {"dice": "hoy, ayer, semana, mes o una fecha AAAA-MM-DD"}}},
+  "cuanto": {"dice": "Tiempo en ventanas o programas cuyo nombre tenga alguna de esas palabras", "orden": ["cuanto", "{palabras}", "{cuando}"], "datos": {"palabras": {"dice": "Separadas por comas"}, "cuando": {"dice": "hoy, ayer, semana, mes o una fecha"}}},
+  "prender": {"dice": "Vuelve a anotar", "orden": ["prender"]}, "prender_sola": {"dice": "La que usa Lena al abrirse", "orden": ["prender_sola"]},
+  "apagar": {"dice": "Deja de anotar hasta que él diga", "orden": ["apagar"]}}}

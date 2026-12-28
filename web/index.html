@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Lena</title>
+<link rel="stylesheet" href="estilo.css">
+<script src="app.js" type="module"></script>
+</head>
+<body>
+<canvas id="personaje" aria-hidden="true"></canvas>
+<div id="adornos" aria-hidden="true"><p id="sueno" hidden><span>z</span><span>z</span><span>z</span></p></div>
+
+<div id="frente">
+  <section id="panel" class="tarjeta" aria-labelledby="panel-titulo" hidden>
+    <header>
+      <h2 id="panel-titulo">Historial</h2>
+      <button type="button" class="icono" id="cerrar-panel" aria-label="Cerrar"><svg><use href="iconos.svg#cerrar"/></svg></button>
+    </header>
+    <ol id="registro"></ol>
+    <div id="dia" hidden>
+      <nav>
+        <button type="button" class="icono" id="dia-antes" aria-label="Día anterior"><svg><use href="iconos.svg#antes"/></svg></button>
+        <h3 id="dia-titulo"></h3>
+        <button type="button" class="icono" id="dia-despues" aria-label="Día siguiente"><svg><use href="iconos.svg#despues"/></svg></button>
+      </nav>
+      <ol id="dia-bloques" aria-label="Horario"></ol>
+      <h3>Por hacer</h3>
+      <ul id="dia-tareas"></ul>
+      <form id="dia-nueva"><input id="dia-que" maxlength="150" autocomplete="off" aria-label="Tarea nueva para este día" placeholder="Agregar una tarea"><button class="icono" aria-label="Agregar"><svg><use href="iconos.svg#mas"/></svg></button></form>
+      <section id="dia-gastos" aria-labelledby="dia-mes"><h3><span id="dia-mes"></span><span id="dia-total"></span></h3><ul></ul></section>
+    </div>
+    <form id="ajustes" hidden>
+      <div class="cuenta">
+        <p id="cuenta-texto"></p>
+        <button type="button" class="principal" id="conectar">Conectar mi cuenta de Claude</button>
+      </div>
+      <label>Nombre, que también la activa <input id="a-nombre" maxlength="20" autocomplete="off"></label>
+      <label>Lo que sabe de ti, un dato por línea <textarea id="a-memoria" rows="8" spellcheck="false" placeholder="Se llama…" aria-describedby="a-memoria-nota"></textarea></label>
+      <p id="a-memoria-nota" class="nota">Se guarda en tu PC y Claude lo lee en cada conversación. No pongas contraseñas. Al cambiarlo, empieza una conversación nueva.</p>
+      <label class="fila"><input id="a-charlas" type="checkbox" aria-describedby="a-charlas-nota"> Recordar nuestras charlas</label>
+      <p id="a-charlas-nota" class="nota">Quedan en tu PC por un año. No guarda lo que lee de tus correos y archivos, ni lo que dicen las visitas. Para borrar: «olvida lo que hablamos ayer».</p>
+      <label class="fila"><input id="a-fallos" type="checkbox" aria-describedby="a-fallos-nota"> Anotar lo que le sale mal</label>
+      <p id="a-fallos-nota" class="nota"></p>
+      <button type="button" id="borrar-fallos" hidden>Borrar esas notas</button>
+      <div id="a-tu-voz" class="cuenta">
+        <label class="fila"><input id="a-solo-dueno" type="checkbox" aria-describedby="a-solo-dueno-nota"> Hacerme caso solo a mí</label>
+        <p id="a-solo-dueno-nota" class="nota"></p>
+        <button type="button" id="aprender-voz"></button>
+        <button type="button" id="olvidar-voz">Olvidar mi voz</button>
+      </div>
+      <div class="cuenta">
+        <p id="a-pronuncia-nota" class="nota"></p>
+        <button type="button" id="aprender-pronuncia" aria-describedby="a-pronuncia-nota"></button>
+        <button type="button" id="olvidar-pronuncia">Olvidar cómo pronuncio</button>
+      </div>
+      <div class="cuenta">
+        <p id="a-lectura-nota" class="nota"></p>
+        <button type="button" id="abrir-lectura" aria-describedby="a-lectura-nota">Leerle un libro</button>
+        <button type="button" id="entrenar-oido">Entrenar su oído con mi voz</button>
+        <button type="button" id="oido-de-antes">Volver al oído de antes</button>
+        <button type="button" id="borrar-lecturas">Borrar mis grabaciones</button>
+      </div>
+      <div class="cuenta">
+        <p id="a-telegram-nota" class="nota"></p>
+        <label id="a-telegram-campo">Clave de tu bot de Telegram <input id="a-telegram" type="password" autocomplete="off" spellcheck="false" placeholder="Pégala y pulsa Intro" aria-describedby="a-telegram-nota"></label>
+        <p id="a-telegram-codigo" class="codigo" role="status" hidden></p>
+        <p id="a-telegram-fallo" class="nota" role="alert" hidden></p>
+        <button type="button" id="otro-codigo" hidden>Otro código</button>
+        <button type="button" id="salir-telegram" hidden>Desconectar el celular</button>
+      </div>
+      <label id="a-dictar-campo">Dictar en cualquier programa <select id="a-dictar" aria-describedby="a-dictar-nota"><option value="ctrl">Manteniendo Ctrl derecho</option><option value="f8">Manteniendo F8</option><option value="f9">Manteniendo F9</option><option value="">Apagado</option></select></label>
+      <p id="a-dictar-nota" class="nota">Habla con la tecla apretada y, al soltarla, lo escribe donde esté el cursor. En los juegos no funciona.</p>
+      <label class="fila"><input id="a-avisos" type="checkbox" aria-describedby="a-avisos-nota"> Avisarme de mi calendario y mis correos</label>
+      <p id="a-avisos-nota" class="nota"></p>
+      <label>Avisar de un evento <select id="a-minutos"><option value="10">10 minutos antes</option><option value="15">15 minutos antes</option><option value="30">30 minutos antes</option><option value="60">1 hora antes</option><option value="120">2 horas antes</option></select></label>
+      <div class="horas" role="group" aria-label="Horas sin avisos en voz alta">
+        <label>Callada desde <select id="a-desde"></select></label>
+        <label>hasta <select id="a-hasta"></select></label>
+      </div>
+      <label>Recordarme descansar <select id="a-descanso" aria-describedby="a-descanso-nota"><option value="0">Nunca</option><option value="45">Cada 45 minutos</option><option value="60">Cada hora</option><option value="90">Cada hora y media</option><option value="120">Cada 2 horas</option></select></label>
+      <p id="a-descanso-nota" class="nota">Cuenta el tiempo seguido. Si te paras cinco minutos, empieza de cero.</p>
+      <label>Correos que siempre avisa, uno por línea <textarea id="a-correos" rows="2" spellcheck="false" placeholder="universidad.edu.co"></textarea></label>
+      <label class="fila"><input id="a-inicia" type="checkbox" aria-describedby="a-inicia-nota"> Empezar ella la conversación</label>
+      <p id="a-inicia-nota" class="nota">Dos veces al día como mucho, y solo si tiene de qué: cómo te fue en algo que le contaste, música nueva de quien oyes, o un repaso que ya toca. Nunca en llamadas, juegos, videos ni horas de silencio.</p>
+      <label class="fila"><input id="a-discreta" type="checkbox" aria-describedby="a-discreta-nota"> Ser discreta mientras uso el PC</label>
+      <p id="a-discreta-nota" class="nota">Abre las páginas y los archivos detrás de lo que estás haciendo, espera una pausa para hablarte y se vuelve transparente si te tapa algo.</p>
+      <label class="fila"><input id="a-reacciona" type="checkbox" aria-describedby="a-reacciona-nota"> Reaccionar a tu música y a lo que haces</label>
+      <p id="a-reacciona-nota" class="nota">Con gestos y a veces unas palabras en pantalla, sin voz. Solo mira qué programa tienes delante y dónde sale una ventana o un aviso, no lo que muestran. También lleva una caja mientras se descarga algo y te avisa cuando termina: para eso mira los nombres en tu carpeta de descargas, sin abrir nada.</p>
+      <label class="fila"><input id="a-baila" type="checkbox" aria-describedby="a-baila-nota"> Moverse con la música</label>
+      <p id="a-baila-nota" class="nota">Oye el ritmo de lo que suena en el PC. No lo graba ni sale de aquí, y en las llamadas no escucha.</p>
+      <label class="fila"><input id="a-gustos" type="checkbox" aria-describedby="a-gustos-nota"> Aprender mis gustos de música</label>
+      <p id="a-gustos-nota" class="nota">Anota qué canciones suenan, cuáles repites y cuáles saltas. No cuenta videos. Se guarda en tu PC, y Claude lee un resumen.</p>
+      <p id="a-disco-nota" class="nota"></p>
+      <button type="button" id="entrar-disco">Entrar a YouTube Music</button>
+      <button type="button" id="salir-disco">Salir de YouTube Music</button>
+      <label class="fila"><input id="a-se-arregla" type="checkbox" aria-describedby="a-se-arregla-nota"> Arreglarse en fechas especiales y según lo que haces</label>
+      <p id="a-se-arregla-nota" class="nota">Navidad, Año Nuevo, Amor y Amistad, Halloween y tu cumpleaños, si le cuentas cuándo es.</p>
+      <label>Velocidad al hablar <input id="a-velocidad" type="range" min="0.7" max="1.5" step="0.05"></label>
+      <label>Te contesta en <select id="a-idioma" aria-describedby="a-idioma-nota"><option value="es">Español</option><option value="en">Inglés</option></select></label>
+      <p id="a-idioma-nota" class="nota">Tú le sigues hablando en español. Al cambiarlo, empieza una conversación nueva.</p>
+      <label id="a-voz-campo">Voz <select id="a-voz" aria-describedby="a-voz-gasto"></select></label>
+      <p id="a-voz-gasto" class="nota" hidden></p>
+      <label id="a-clave-campo">Clave de Azure, ElevenLabs o Fish Audio, para usar sus voces <input id="a-clave" type="password" autocomplete="off" spellcheck="false" placeholder="Pégala y pulsa Intro"></label>
+      <button type="button" id="olvidar-clave" hidden>Olvidar las claves de voz</button>
+      <p id="a-tarda" class="nota" hidden></p>
+      <button type="button" id="nueva">Empezar una conversación nueva</button>
+    </form>
+  </section>
+
+  <div id="permiso" class="tarjeta" role="alertdialog" aria-labelledby="permiso-titulo" aria-describedby="permiso-detalle" hidden>
+    <h2 id="permiso-titulo"></h2>
+    <p id="permiso-motivo"></p>
+    <pre id="permiso-detalle" tabindex="0"></pre>
+    <div class="botones">
+      <button type="button" id="negar">No permitir</button>
+      <button type="button" class="principal" id="permitir">Permitir</button>
+    </div>
+  </div>
+
+  <div id="clase" class="tarjeta" role="dialog" aria-labelledby="clase-titulo" hidden>
+    <h2 id="clase-titulo"></h2>
+    <p id="clase-frase" role="status"></p>
+    <ul id="clase-fallas" hidden></ul>
+    <p id="clase-nota"></p>
+    <div id="clase-grupos" hidden></div>
+    <div id="clase-libro" tabindex="0" role="region" aria-label="Lo que estás leyendo" hidden></div>
+    <p id="clase-graba" hidden></p>
+    <div class="botones"><button type="button" id="otro-texto" hidden>Leer otro</button><button type="button" id="saltar-clase" hidden>Saltar esta</button><button type="button" id="cerrar-clase"></button></div>
+  </div>
+
+  <p id="globo" class="tarjeta" role="status" hidden></p>
+
+  <ul id="fichas" aria-label="En marcha" hidden></ul>
+
+  <form id="escribir" class="tarjeta" hidden>
+    <input id="texto" autocomplete="off" aria-label="Escribe un mensaje" placeholder="Escríbele">
+    <button class="icono" aria-label="Enviar"><svg><use href="iconos.svg#enviar"/></svg></button>
+  </form>
+</div>
+
+<div id="barra" class="tarjeta" hidden>
+  <p id="estado"></p>
+  <button type="button" class="icono" id="detener" aria-label="Detener" title="Detener" hidden><svg><use href="iconos.svg#detener"/></svg></button>
+  <button type="button" class="icono" id="microfono" aria-label="Micrófono" title="Micrófono"><svg><use href="iconos.svg#micro"/></svg></button>
+  <button type="button" class="icono" id="abrir-texto" aria-label="Escribir" title="Escribir"><svg><use href="iconos.svg#teclado"/></svg></button>
+  <button type="button" class="icono" id="abrir-dia" aria-label="Mi día" title="Mi día"><svg><use href="iconos.svg#dia"/></svg></button>
+  <button type="button" class="icono" id="abrir-registro" aria-label="Historial" title="Historial"><svg><use href="iconos.svg#historial"/></svg></button>
+  <button type="button" class="icono" id="abrir-ajustes" aria-label="Ajustes" title="Ajustes"><svg><use href="iconos.svg#ajustes"/></svg></button>
+  <button type="button" class="icono" id="ocultar" aria-label="Ocultar" title="Ocultar"><svg><use href="iconos.svg#ocultar"/></svg></button>
+</div>
+</body>
+</html>

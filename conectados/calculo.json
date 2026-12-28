@@ -1,0 +1,6 @@
+{"nombre": "Cálculo", "para": "hacer cuentas exactas con Python: dosis y goteos, estadística, conversiones, probabilidades, fechas, matrices", "tipo": "ordenes",
+ "necesita": ["{programas}/Node/node.exe", "{programas}/pyodide/pyodide.mjs"],
+ "comando": ["{programas}/Node/node.exe", "--no-warnings", "--permission", "--allow-fs-read={programas}/pyodide", "--allow-fs-read={aqui}", "{aqui}/calcular.mjs", "{programas}/pyodide"],
+ "segundos": 30, "internet": false, "ajeno": false, "privado": false, "libres": ["*"], "leen": ["calcular"],
+ "consejo": "Úsalo para cualquier cuenta con más de dos pasos o donde un error importe, en vez de calcular de cabeza. Está math, statistics, fractions, decimal, datetime, random e itertools; no hay numpy. No ve sus archivos ni internet: los números van en el código. En medicina, di la fórmula y los valores que usaste, para que él los revise.",
+ "acciones": {"calcular": {"dice": "Corre un código corto y devuelve lo que imprime y el valor de la última línea", "orden": ["{codigo}"], "datos": {"codigo": {"dice": "Python"}}}}}

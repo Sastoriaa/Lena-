@@ -1,0 +1,10 @@
+{"nombre": "Entrenos", "para": "llevarle el diario de entrenos: artes marciales, gimnasio, correr; con ejercicios, series, peso y marcas", "tipo": "ordenes",
+ "comando": ["{python}", "-X", "utf8", "{aqui}/entrenos.py"], "segundos": 20, "internet": false, "ajeno": false, "privado": true, "libres": ["*"], "leen": ["ver", "progreso"],
+ "consejo": "Si cuenta que entrenó, anótalo sin preguntar de más: con el tipo basta. Antes de un ejercicio con peso, mira progreso para decirle con cuánto lo hizo la última vez. No inventes rutinas ni pesos; si duda por un dolor o una lesión, que descanse y lo vea alguien.",
+ "acciones": {
+  "anotar": {"dice": "Guarda un entreno", "orden": ["anotar", "{que}", "{minutos}", "{ejercicios}", "{nota}", "{dia}"], "datos": {
+   "que": {"dice": "Pierna, sparring, correr…"}, "minutos": {"tipo": "numero", "si_falta": 0}, "ejercicios": {"dice": "«press de banca 3x8 60; dominadas 3x6», peso en kilos o con lb", "si_falta": ""},
+   "nota": {"si_falta": "", "dice": "Cómo se sintió, técnica que practicó"}, "dia": {"si_falta": "hoy", "dice": "hoy, ayer, lunes o AAAA-MM-DD"}}},
+  "ver": {"dice": "Lo que ha entrenado en los últimos días", "orden": ["ver", "{dias}"], "datos": {"dias": {"tipo": "numero", "si_falta": 7}}},
+  "progreso": {"dice": "La última vez, la mejor marca y cómo va un ejercicio", "orden": ["progreso", "{ejercicio}"], "datos": {"ejercicio": {}}},
+  "borrar_ultimo": {"dice": "Quita el último que se anotó", "orden": ["borrar_ultimo"]}}}

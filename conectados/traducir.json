@@ -1,0 +1,5 @@
+{"nombre": "Traductor de artículos", "para": "pasar un PDF en inglés a español sin dañar su diseño, tablas ni figuras", "tipo": "ordenes", "necesita": ["{programas}/pdf2zh/pdf2zh/build/runtime/python.exe"],
+ "comando": ["{python}", "-X", "utf8", "{aqui}/traducir.py"], "segundos": 1500, "internet": true, "ajeno": false, "privado": false, "libres": ["traducir"], "libres_siempre": [],
+ "consejo": "Lo traduces tú con su cuenta de Claude, así que gasta de su plan: nunca con documentos de pacientes. Un artículo tarda varios minutos: si es largo, hazlo con un encargo. Quedan dos copias junto al original: en español, y con las dos lenguas lado a lado.",
+ "acciones": {"traducir": {"dice": "Lo traduce y deja las copias en la misma carpeta", "orden": ["{archivo}", ["--paginas", "{paginas}"], ["--de", "{de}"], ["--a", "{a}"]],
+  "datos": {"archivo": {"tipo": "archivo", "dice": "El PDF"}, "paginas": {"opcional": true, "dice": "Solo algunas, como 1-5"}, "de": {"opcional": true, "dice": "Idioma, como en; si no, inglés"}, "a": {"opcional": true, "dice": "Idioma, como es; si no, español"}}}}}

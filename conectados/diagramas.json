@@ -1,0 +1,4 @@
+{"nombre": "Esquemas", "para": "dibujar algoritmos de manejo, mapas mentales, líneas de tiempo y otros esquemas", "tipo": "ordenes", "necesita": ["{programas}/mermaid/mermaid.min.js"],
+ "comando": ["{python}", "-X", "utf8", "{aqui}/diagrama.py"], "internet": false, "ajeno": false, "privado": false, "libres": ["*"], "leen": ["hacer"],
+ "consejo": "Se escribe en Mermaid. Para un algoritmo usa «flowchart TD»; para repasar un tema, «mindmap». Los textos con paréntesis, signos o tildes van entre comillas: A[\"TA < 90 (choque)\"]. Frases cortas en cada cuadro y máximo unos 25.",
+ "acciones": {"hacer": {"dice": "Lo dibuja, lo guarda en Documentos y lo abre", "orden": ["{titulo}", "{codigo}"], "datos": {"titulo": {}, "codigo": {"dice": "El código Mermaid completo"}}}}}

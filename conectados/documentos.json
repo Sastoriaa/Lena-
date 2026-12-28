@@ -1,0 +1,7 @@
+{"nombre": "Documentos de Office", "para": "hacer y editar Word, Excel y PowerPoint por dentro: presentaciones completas, tablas con fórmulas, gráficos, plantillas", "tipo": "mcp",
+ "necesita": ["%LOCALAPPDATA%/Programs/GenOffice/resources/cli/genoffice.cjs"],
+ "comando": ["%LOCALAPPDATA%/Programs/GenOffice/GenOffice.exe", "%LOCALAPPDATA%/Programs/GenOffice/resources/cli/genoffice.cjs", "mcp", "--compact-schemas"], "entorno": {"ELECTRON_RUN_AS_NODE": "1"},
+ "internet": false, "ajeno": true, "privado": true, "segundos": 300, "libres": ["*"],
+ "leen": ["info", "docs_read", "docs_check", "pdf_read", "sheet_read", "sheet_check", "slides_read", "whiteboard_read", "slides_audit", "slides_check", "guide", "capabilities", "selection", "open"],
+ "prohibidas": ["search", "image", "media", "deck_images"],
+ "consejo": "Antes de armar operaciones, pide guide del tema (docs, sheets o slides). Rutas completas siempre. Para algo sencillo usa create_docx con Markdown, create_xlsx o create_pptx; para una exposición larga, deck_start, deck_page y deck_build. Al terminar una presentación mira cómo quedó con slides_render y corrige lo que se salga. Para crear, un nombre que no exista. Si cambias uno suyo, queda copia y se puede deshacer."}

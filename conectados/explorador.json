@@ -1,0 +1,6 @@
+{"nombre": "Arke", "para": "el explorador de archivos rápido, con pestañas y paneles: abrir una carpeta ahí, o saber qué tiene abierto y marcado", "tipo": "ordenes",
+ "necesita": ["{programas}/Arke/Arke.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/explorador.py"], "internet": false, "ajeno": true, "privado": true, "libres": ["*"], "leen": ["marcado", "abrir"],
+ "consejo": "Úsalo solo si lo nombra o ya lo tiene abierto; si no, abre las carpetas como siempre.",
+ "acciones": {
+  "abrir": {"dice": "Abre una carpeta, o la de un archivo con él marcado", "orden": ["abrir", "{ruta}", ["--aparte", "{pestana_nueva}"]], "datos": {"ruta": {"tipo": "ruta"}, "pestana_nueva": {"tipo": "si_o_no", "opcional": true}}},
+  "marcado": {"dice": "Qué carpetas y archivos tiene abiertos y marcados", "orden": ["marcado"]}}}

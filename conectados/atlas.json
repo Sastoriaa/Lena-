@@ -1,0 +1,10 @@
+{"nombre": "Atlas del cuerpo", "para": "mostrarle en 3D cualquier parte del cuerpo con sus relaciones: anatomía para cirugía", "tipo": "ordenes", "necesita": ["{programas}/Atlas/indice.json"],
+ "comando": ["{python}", "-X", "utf8", "{aqui}/atlas.py"], "internet": false, "ajeno": false, "privado": false, "libres": ["*"], "leen": ["buscar"],
+ "consejo": "Se ve en Zen y cambia solo mientras le hablas. No trae todo: por ejemplo, no está la arteria cística ni el conducto biliar; si falta algo, dilo. Muéstralo y explica en dos o tres frases qué tiene al lado, sin leer listas.",
+ "acciones": {
+  "buscar": {"dice": "Qué estructuras hay con ese nombre", "orden": ["buscar", "{texto}"], "datos": {"texto": {"dice": "En español, latín o inglés"}}},
+  "ver": {"dice": "La muestra en naranja con lo que tiene alrededor", "orden": ["ver", "{estructura}", ["--alrededor", "{alrededor}"], ["--vista", "{vista}"]],
+   "datos": {"estructura": {"dice": "Por ejemplo, vesícula biliar, o nervio ciático izquierdo"}, "alrededor": {"opcional": true, "dice": "Grupos separados por coma: huesos, ligamentos, musculos, vasos, nervios, linfatico, organos; o todo, o nada"},
+    "vista": {"tipo": "opcion", "entre": ["frente", "atras", "derecha", "izquierda", "arriba", "abajo"], "opcional": true}}},
+  "cambiar": {"dice": "Cambia lo que ya está viendo: quita algo que estorba, pone un grupo o lo gira", "orden": ["cambiar", ["--quitar", "{quitar}"], ["--poner", "{poner}"], ["--vista", "{vista}"]],
+   "datos": {"quitar": {"opcional": true, "dice": "Una estructura o un grupo"}, "poner": {"opcional": true, "dice": "Un grupo"}, "vista": {"tipo": "opcion", "entre": ["frente", "atras", "derecha", "izquierda", "arriba", "abajo"], "opcional": true}}}}}

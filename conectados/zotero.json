@@ -1,0 +1,8 @@
+{"nombre": "Zotero", "para": "su bibliografía: guardar artículos por DOI o PMID, buscarlos y citarlos", "tipo": "ordenes", "necesita": ["{programas}/Zotero/Zotero_win-x64/zotero.exe"],
+ "comando": ["{python}", "-X", "utf8", "{aqui}/zotero.py"], "segundos": 90, "internet": true, "ajeno": true, "privado": false, "libres": ["*"], "leen": ["buscar", "citar", "abrir"],
+ "consejo": "Si pide citar algo que no está en su biblioteca, primero agrégalo con el DOI o el PMID que te dé una fuente; nunca inventes uno. Vancouver es el estilo normal en medicina.",
+ "acciones": {
+  "buscar": {"dice": "Busca en su biblioteca por título, autor o año", "orden": ["buscar", "{texto}"], "datos": {"texto": {}}},
+  "citar": {"dice": "La referencia ya escrita, de una o varias", "orden": ["citar", "{claves}", ["--estilo", "{estilo}"]], "datos": {"claves": {"dice": "Las que da buscar entre corchetes, separadas por coma"}, "estilo": {"opcional": true, "dice": "vancouver o apa"}}},
+  "agregar": {"dice": "Guarda un artículo en su biblioteca", "orden": ["agregar", "{cual}"], "datos": {"cual": {"dice": "Su DOI o su PMID"}}},
+  "abrir": {"dice": "Abre Zotero", "orden": ["abrir"]}}}

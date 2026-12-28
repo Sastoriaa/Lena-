@@ -1,0 +1,11 @@
+{"nombre": "Animaciones", "para": "crear videos cortos animados desde cero: letras, cifras que suben, listas, explicaciones de estudio, intros", "tipo": "ordenes",
+ "necesita": ["{programas}/hyperframes/node_modules/hyperframes/dist/cli.js", "{programas}/Node/node.exe", "{programas}/FFmpeg/bin/ffmpeg.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/animar.py"],
+ "segundos": 1500, "internet": false, "ajeno": false, "privado": true, "libres": ["*"], "leen": ["guia"],
+ "consejo": "Casi siempre alcanza con escenas: tú escribes el contenido, corto y una idea por escena. Si pide algo especial (dibujos, un estilo, una foto que se mueve), lee la guia y usa pagina. Tarda unas tres veces lo que dura el video. Queda en Videos/Animaciones. Para ponerle música o voz, usa después el programa Video.",
+ "acciones": {
+  "escenas": {"dice": "Arma el video con una plantilla", "orden": ["escenas", "--nombre", "{nombre}", "--formato", "{formato}", "--color", "{color}", "--contenido", "{escenas}"],
+   "datos": {"nombre": {}, "escenas": {"dice": "Lista JSON como texto. Cada escena puede llevar titulo, texto, cifra (con antes y despues, como \"%\"), puntos (hasta 6) y segundos"},
+             "formato": {"tipo": "opcion", "entre": ["horizontal", "vertical", "cuadrado"], "si_falta": "horizontal"}, "color": {"tipo": "opcion", "entre": ["oscuro", "claro", "azul", "verde"], "si_falta": "oscuro"}}},
+  "guia": {"dice": "Las reglas y un ejemplo para escribir una página propia", "orden": ["guia"]},
+  "pagina": {"dice": "Hace el video de una página HTML escrita por ti", "orden": ["pagina", "--nombre", "{nombre}", "--contenido", "{html}", ["{fotos}"]],
+   "datos": {"nombre": {}, "html": {}, "fotos": {"tipo": "archivos", "opcional": true, "dice": "Fotos o videos de él que usa la página"}}}}}

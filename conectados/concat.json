@@ -1,0 +1,5 @@
+{"nombre": "Concat", "para": "montar videos con varias pistas: clips, títulos, transiciones, efectos, máscaras, estabilizar y plantillas, y dejar un proyecto que él puede abrir y seguir a mano", "tipo": "mcp",
+ "necesita": ["%LOCALAPPDATA%/Programs/Concat/concat.exe"], "comando": ["%LOCALAPPDATA%/Programs/Concat/concat.exe", "--mcp", "headless"],
+ "entorno": {"CONCAT_MCP_ROOTS": "{casa}/Videos;{casa}/Downloads;{casa}/Music;{casa}/OneDrive"},
+ "segundos": 900, "internet": false, "ajeno": false, "privado": true, "libres": ["*"], "pregunta_con": ["overwrite"],
+ "consejo": "Para cortar, unir, quitar silencios o subtitular un solo video usa Video, que es una llamada. Concat es para montajes: crea el proyecto en Videos/Proyectos, importa, arma, mira un cuadro con preview_frame, guarda con project_save y exporta con export_start y export_wait. Junta muchos cambios en un edit_apply con batch. Si él tiene ese proyecto abierto en la ventana de Concat, no se puede tocar: pídele que lo cierre."}
