@@ -1,6 +1,8 @@
 {"nombre": "Atlas del cuerpo", "para": "mostrarle en 3D cualquier parte del cuerpo con sus relaciones: anatomía para cirugía", "tipo": "ordenes", "necesita": ["{programas}/Atlas/indice.json"],
  "comando": ["{python}", "-X", "utf8", "{aqui}/atlas.py"], "internet": false, "ajeno": false, "privado": false, "libres": ["*"], "leen": ["buscar"],
  "consejo": "Se ve en Zen y cambia solo mientras le hablas. No trae todo: por ejemplo, no está la arteria cística ni el conducto biliar; si falta algo, dilo. Muéstralo y explica en dos o tres frases qué tiene al lado, sin leer listas.",
+ "frases": [
+  {"oye": "(?:muestrame|ensename|abre|pon|ponme|busca) (?:(?:el|la|los|las) )?(?P<estructura>(?:\\w+ ){0,5}\\w+) en (?:el atlas|3d|tres d|tres dimensiones)", "accion": "ver"}],
  "acciones": {
   "buscar": {"dice": "Qué estructuras hay con ese nombre", "orden": ["buscar", "{texto}"], "datos": {"texto": {"dice": "En español, latín o inglés"}}},
   "ver": {"dice": "La muestra en naranja con lo que tiene alrededor", "orden": ["ver", "{estructura}", ["--alrededor", "{alrededor}"], ["--vista", "{vista}"]],

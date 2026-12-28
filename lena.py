@@ -400,8 +400,11 @@ def main() -> None:
         titulo, texto, bandeja.icon(), 20_000)
     bandeja.show()
 
+    asistente.barra.abrir()
+
     app.exec()
     logging.info("Cerrando")
+    asistente.barra.cerrar()
     conectores.cerrar()
     TOCADISCOS.cerrar()  # sin ella, no quedaría dónde pararlos
     NUCLEAR.cerrar()

@@ -66,6 +66,7 @@ class ConNuclear(unittest.TestCase):
         self.falso, self.parecidas = Falso(), []
         NUCLEAR.__init__()
         NUCLEAR.parecidas = lambda de: self.parecidas
+        self.anuncio = NUCLEAR._anuncio = mock.Mock(**{"quitar.return_value": None})  # que no salga en tu panel de volumen
         self.addCleanup(NUCLEAR.__init__)
         self.addCleanup(lambda: setattr(NUCLEAR, "parecidas", catalogo.parecidas))
 
@@ -79,6 +80,15 @@ class ConNuclear(unittest.TestCase):
             parche = mock.patch.object(donde, que, con)
             parche.start()
             self.addCleanup(parche.stop)
+        self.addCleanup(self.terminar)
+
+    def terminar(self):
+        """Que lo que dejó andando no le toque nada a la prueba siguiente."""
+        NUCLEAR._puerta = ""
+        NUCLEAR._novedad.set()
+        for hilo in threading.enumerate():
+            if hilo.name in ("la cola", "lo que suena"):
+                hilo.join(5)
 
     def ids(self) -> list[str]:
         return [i["track"]["source"]["id"] for i in self.falso.items]
@@ -192,6 +202,31 @@ class ElControl(ConNuclear):
         with mock.patch.object(NUCLEAR, "cuidar"):
             h.controlar_sonido("reanudar")
         self.assertEqual((self.ids(), self.falso.va, self.falso.estado, self.falso.segundo), (["a", "b", "c", "d"], 2, "playing", 9))
+
+    def test_le_dice_a_windows_que_suena(self):
+        NUCLEAR._oculto = True
+        self.poner("a", "b")
+        dijo = self.anuncio.con_foto
+        self.esperar(lambda: dijo.called)
+        dijo.assert_called_once_with("https://i.ytimg.com/vi/a/hqdefault.jpg", "a", "Feid", True, 9, 200)
+        NUCLEAR.ultimo = False
+        NUCLEAR._del_anuncio("pausar")  # como si oprimiera el botón del widget
+        self.esperar(lambda: dijo.call_count == 2)
+        self.assertEqual((self.falso.estado, dijo.call_args.args[3]), ("paused", False))
+        NUCLEAR._del_anuncio("reanudar")
+        NUCLEAR._del_anuncio("siguiente")
+        self.esperar(lambda: dijo.call_args.args[1] == "b")
+        NUCLEAR._mover(42)
+        self.assertEqual(self.falso.segundo, 42)
+        self.anuncio.quitar.assert_not_called()
+        NUCLEAR._puerta = ""
+        NUCLEAR._novedad.set()
+        self.esperar(lambda: self.anuncio.quitar.called)
+
+    def test_si_esta_a_la_vista_se_anuncia_solo(self):
+        self.poner("a")
+        time.sleep(0.05)
+        self.anuncio.con_foto.assert_not_called()
 
     def test_sabe_que_suena(self):
         self.assertIsNone(NUCLEAR.leer())

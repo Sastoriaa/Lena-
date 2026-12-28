@@ -2,7 +2,10 @@
  "necesita": ["{programas}/DeepFilterNet/DeepFilterNet.dll"], "comando": ["{python}", "-X", "utf8", "{aqui}/limpio.py"], "segundos": 30, "internet": false, "ajeno": false, "privado": false,
  "libres": ["*"], "leen": ["estado"],
  "consejo": "Las demás apps usan un micrófono virtual que Windows llama CABLE Output; a ti te llega el de verdad, sin filtro. No borra las voces de otras personas. Si en una app no se nota, dile que escoja CABLE Output en los ajustes de sonido de esa app. En Discord conviene dejar un solo filtro: el de Discord o este.",
+ "frases": [
+  {"oye": "(?:prende|enciende|activa|pon) (?:el )?(?:microfono limpio|filtro (?:del microfono|de ruido)|supresor(?: de ruido)?|limpiador del microfono)|(?:quita|quitale) (?:el )?ruido (?:de|al) (?:mi |el )?microfono", "accion": "prender"},
+  {"oye": "(?:apaga|desactiva|quita) (?:el )?(?:microfono limpio|filtro (?:del microfono|de ruido)|supresor(?: de ruido)?|limpiador del microfono)", "accion": "apagar"}],
  "acciones": {
-  "prender": {"dice": "Lo prende y lo deja así, también al encender el PC", "orden": ["prender"]},
-  "apagar": {"dice": "Lo apaga y devuelve el micrófono de siempre", "orden": ["apagar"]},
+  "prender": {"dice": "Lo prende y lo deja así, también al encender el PC", "queda": "Micrófono limpio, prendido.", "orden": ["prender"]},
+  "apagar": {"dice": "Lo apaga y devuelve el micrófono de siempre", "queda": "Micrófono limpio, apagado.", "orden": ["apagar"]},
   "estado": {"dice": "Si está prendido y qué micrófono usa Windows", "orden": ["estado"]}}}

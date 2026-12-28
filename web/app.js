@@ -54,6 +54,7 @@ function campana() {
     nota.stop(t + 0.25);
   });
 }
+let luce = ""; // lo último que se le contó a la barra
 let pausada = false; // a media frase, porque le están hablando encima
 const salida = audio.createGain();
 salida.connect(audio.destination);
@@ -126,6 +127,8 @@ function actualizar() {
     atenta ? ["atenta", "Te escucha"] :
     ["reposo", `Di «${nombre}»`];
   document.body.dataset.estado = estado;
+  const ahora = estado === "reposo" && s && !s.ajustes.microfono ? "apagada" : estado;
+  if (ahora !== luce && canal?.readyState === 1) mandar({ tipo: "luce", estado: luce = ahora });
   $("estado").textContent = texto;
   personaje?.cambiar(estado);
   $("detener").hidden = !(s?.ocupada || s?.prepara || fuentes.length);
@@ -480,6 +483,12 @@ const recibir = {
     globo(`…${texto.replace(/^\S*\s/, "")}…`, "aparte");
     actualizar();
   },
+  abrir({ cual }) { // desde su botón en la barra
+    if (cual !== "escribir") return abrirPanel(cual);
+    if ($("escribir").hidden) return $("abrir-texto").click();
+    mandar({ tipo: "ventana", orden: "teclado" });
+    $("texto").focus();
+  },
   llamada() { personaje?.saludar(); $("globo").hidden = true; campana(); },
   texto({ texto }) {
     if (!respuesta && !texto.trim()) return;
@@ -560,7 +569,7 @@ const recibir = {
 function conectar() {
   canal = new WebSocket(`ws://${location.host}/canal`);
   canal.onmessage = (e) => { const m = JSON.parse(e.data); recibir[m.tipo]?.(m); actualizar(); };
-  canal.onclose = () => { s = null; callar(); cerrarPermiso(); actualizar(); setTimeout(conectar, 1500); };
+  canal.onclose = () => { s = null; luce = ""; callar(); cerrarPermiso(); actualizar(); setTimeout(conectar, 1500); };
 }
 
 // ----- El menú: clic derecho sobre ella -----

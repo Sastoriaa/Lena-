@@ -407,6 +407,9 @@ class Conversacion:
             resultado = resultado.removesuffix(mensajes.CUENTALO)
             if not error:
                 await self.enviar({"tipo": "texto", "texto": resultado})
+        elif nombre == "usar_programa" and not error:
+            if se_ve := conectores.queda(argumentos["programa"], argumentos["accion"]):
+                await self.enviar({"tipo": "quedo", "texto": se_ve})
         elif nombre in ("anotar_fallo", "encargo"):
             await self.enviar({"tipo": "texto", "texto": resultado})
             self.hecho = [*self.hecho[-5:], f"El usuario dijo «{texto}» y le contestaste: {resultado}"]

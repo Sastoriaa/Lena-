@@ -31,6 +31,7 @@ SONANDO = 15         # y para que suene
 PRIMERA = 90         # la primera vez, además, baja lo que saca el sonido de YouTube
 QUIETO = 30 * 60     # segundos callado hasta cerrarlo, que ocupa memoria
 TECLAS = 10 * 60     # segundos en pausa en que las teclas multimedia siguen siendo suyas
+SALTO = 1.5          # segundos de diferencia con lo anunciado para volver a decir por dónde va
 DESCANSO = 10 * 60   # después de fallar, segundos en que ni se intenta: esperar otra vez para nada cansa
 MAXIMO = 200         # canciones en la cola
 QUEDAN = 2           # con cuántas por delante se le buscan parecidas
@@ -63,6 +64,10 @@ def nombre(p: dict) -> str:
     return f"«{p['title']}», de {', '.join(a['name'] for a in p.get('artists', []))}"
 
 
+def _artistas(p: dict) -> str:
+    return ", ".join(a["name"] for a in p.get("artists", []) if a["name"] != "?")
+
+
 def _id(p: dict) -> str:
     return p.get("source", {}).get("id", "")
 
@@ -78,6 +83,8 @@ class Nuclear:
         self._guardada: dict = {}        # lo que sonaba cuando se cerró por llevar rato callado
         self._parecidas: set[str] = set()  # las que agregó Lena por su cuenta: lo que él pida va antes
         self._teclas = None
+        self._anuncio, self._anunciando, self._novedad = None, threading.Lock(), threading.Event()
+        self._oculto = False             # suena donde Windows no lo cuenta
         self._otra_vez = 0.0             # antes no se vuelven a buscar parecidas
         self.parecidas = lambda p: []    # el catálogo las pone, estas dos
         self.al_abrir = lambda: None
@@ -213,6 +220,7 @@ class Nuclear:
                     subprocess.Popen([str(EXE)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=EXE.parent)
                 else:
                     escondido.abrir(EXE, ESCRITORIO)
+                self._oculto = not a_la_vista
             limite = time.monotonic() + ABRIENDO
             while not self._tocar_la_puerta():
                 if time.monotonic() > limite:
@@ -248,6 +256,7 @@ class Nuclear:
                 p.wait(5)
         self._puerta = ""
         self._oir_teclas(False)
+        self._novedad.set()
 
     def _oir_teclas(self, si: bool) -> None:
         if si and not self._teclas:
@@ -263,6 +272,51 @@ class Nuclear:
         except Rechazada as e:
             logging.warning("La tecla multimedia: %s", e)
 
+    # ---------- Que la vean los demás ----------
+
+    def anunciar(self) -> None:
+        """Mientras esté escondido, Lena le dice a Windows qué suena: sin eso no sale en los widgets, la barra ni el panel de volumen."""
+        self._novedad.set()
+        if self._oculto and not self._anunciando.locked():
+            threading.Thread(target=self._anunciar, name="lo que suena", daemon=True).start()
+
+    def _anunciar(self) -> None:
+        turno = self._anunciando
+        if not turno.acquire(blocking=False):
+            return
+        try:
+            import anuncio
+
+            self._anuncio = self._anuncio or anuncio.Anuncio(self._del_anuncio, self._mover)
+            dicho, iba, cuando = None, 0.0, 0.0
+            while self._puerta and self._oculto:
+                self._novedad.clear()
+                e, ahora = self.estado(), time.monotonic()
+                if p := e["cancion"]:
+                    esta = _id(p), e["suena"], e["duracion"]
+                    if esta != dicho or abs(iba + (ahora - cuando) * e["suena"] - e["segundo"]) > SALTO:
+                        dicho, iba, cuando = esta, e["segundo"], ahora
+                        foto = next((f["url"] for f in p.get("artwork", {}).get("items", []) if f.get("url")), "")
+                        self._anuncio.con_foto(foto, p["title"], _artistas(p), e["suena"], e["segundo"], e["duracion"])
+                else:
+                    dicho = self._anuncio.quitar()
+                self._novedad.wait(1 if e["suena"] else 3)
+        except Exception:  # la música sigue, aunque no se vea
+            logging.exception("Al anunciar lo que suena")
+        finally:
+            if self._anuncio:
+                self._anuncio.quitar()
+            turno.release()
+
+    def _del_anuncio(self, boton: str) -> None:
+        self.ultimo = True  # el botón es de esta música, aunque lo último que manejó Lena fuera otra cosa
+        self._oprimio(boton)
+
+    def _mover(self, segundo: float) -> None:
+        with contextlib.suppress(Rechazada):
+            self.pedir("Playback.seekTo", seconds=segundo)
+        self._novedad.set()
+
     # ---------- La música ----------
 
     def suena(self) -> bool:
@@ -274,15 +328,15 @@ class Nuclear:
         try:
             como, item = self.pedir("Playback.getState", 5), self.pedir("Queue.getCurrentItem", 5) or {}
         except Rechazada:
-            return {"suena": False, "pausada": False, "fallo": False, "cancion": None, "duracion": 0}
+            return {"suena": False, "pausada": False, "fallo": False, "cancion": None, "duracion": 0, "segundo": 0}
         return {"suena": como["status"] == "playing", "pausada": como["status"] == "paused", "fallo": item.get("status") == "error", "cancion": item.get("track"),
-                "duracion": round(como.get("duration") or 0)}
+                "duracion": round(como.get("duration") or 0), "segundo": como.get("seek") or 0}
 
     def leer(self) -> dict | None:
         """Qué suena, como lo dice `sonando.Lector`: a este Windows no lo ve."""
         if not self._puerta or not (e := self.estado())["suena"] or not (p := e["cancion"]):
             return None
-        return {"titulo": p["title"], "artista": ", ".join(a["name"] for a in p.get("artists", []) if a["name"] != "?"), "cuadrada": True,
+        return {"titulo": p["title"], "artista": _artistas(p), "cuadrada": True,
                 "duracion": e["duracion"]}
 
     def poner(self, temas: list[dict], va: int = 0, segundo: float = 0, suena: bool = True) -> None:
@@ -306,7 +360,8 @@ class Nuclear:
                 self._no_antes = time.monotonic() + DESCANSO
                 raise
             self.ultimo, self.callado = True, time.monotonic()
-        threading.Thread(target=self.cuidar, daemon=True).start()
+        self.anunciar()
+        threading.Thread(target=self.cuidar, name="la cola", daemon=True).start()
 
     def _esperar(self) -> None:
         limite = time.monotonic() + (SONANDO if (SUYO / "ytdlp").exists() else PRIMERA)
@@ -332,6 +387,7 @@ class Nuclear:
                 if e["suena"]:
                     self.pedir("Playback.pause")
                     self.ultimo, self.callado = True, time.monotonic()
+                    self._novedad.set()
                 return e["suena"]
             if not e["suena"] and not self.ultimo or accion == "reanudar" and e["suena"]:
                 return False
@@ -346,6 +402,7 @@ class Nuclear:
                 self.pedir("Queue.goToNext" if accion == "siguiente" else "Queue.goToPrevious")
             self.pedir("Playback.play")
             self.ultimo = True
+            self.anunciar()
             return True
 
     def cola(self) -> tuple[list[dict], int]:
@@ -380,8 +437,10 @@ class Nuclear:
         if not self._turno.acquire(blocking=False):
             return
         try:
-            e = self.estado()
-            self._oir_teclas(self.ultimo and (e["suena"] or time.monotonic() - self.callado < TECLAS) and bool(self._escondidos()))
+            e, self._oculto = self.estado(), bool(self._escondidos())
+            self._oir_teclas(self.ultimo and (e["suena"] or time.monotonic() - self.callado < TECLAS) and self._oculto)
+            if e["suena"]:
+                self.anunciar()
             if e["fallo"]:
                 logging.warning("Nuclear no pudo con una canción de la cola: sigo con la otra")
                 self.pedir("Queue.goToNext")

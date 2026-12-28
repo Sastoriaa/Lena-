@@ -156,7 +156,7 @@ class Norbanner(unittest.TestCase):
 
     def test_no_guarda_lo_que_no_existe(self):
         antes = self.n.ARCHIVO.read_text(encoding="utf-8")
-        for clave, valor, dice in (("bar.side", "diagonal", "left, right"), ("bar.sid", "left", "bar.side"), ("border.thickness", "900", "de 2 a 60"), ("theme.sourceColor", "rojo", "#rrggbb"),
+        for clave, valor, dice in (("bar.side", "diagonal", "left, right"), ("bar.sid", "left", "bar.side"), ("border.thickness", "900", "de 2 a 60"), ("theme.sourceColor", "color hormiga", "#rrggbb"),
                                    ("appearance.neonFrame", "quizás", "sí o no"), ("general.autoUpdate", "si", "No conozco")):
             with self.assertRaises(SystemExit) as e:
                 self.n.main("ajustar", clave, valor)
@@ -166,6 +166,13 @@ class Norbanner(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.n.main("modo", "claro")
         self.assertEqual(self.n.ARCHIVO.read_text(encoding="utf-8"), "{dañado")
+
+    def test_colores_por_su_nombre(self):
+        self.n.main("ajustar", "appearance.neonFrame", "no")
+        self.n.main("ajustar", "appearance.neonColor", "Morado")
+        self.assertEqual(self.lee()["appearance"], {"neonFrame": True, "neonColor": "#9b4dff"})  # pedir un color es querer verlo
+        self.n.main("colores", "azul")
+        self.assertEqual(self.lee()["theme"]["sourceColor"], "#2f6bff")
 
     def test_widgets(self):
         self.n.main("poner", "texto", "--lugar", "izquierda", "--texto", "Repasar sepsis\nLlamar al dentista")
@@ -189,6 +196,36 @@ class Norbanner(unittest.TestCase):
         self.n.main("modo", "claro")
         self.assertEqual((self.lee()["theme"]["mode"], self.mando), ("light", []))
         self.assertIn("bar.side", self.n.main("ajustes", "lado"))
+
+    def test_poner_el_que_trae_a_lena_y_volver(self):
+        casa = self.n.ARCHIVO.parent
+        self.n.PROGRAMA, self.n.CON_LENA, self.n.OFICIAL = casa / "norbanner.exe", casa / "mio.exe", casa / "oficial/norbanner.exe"
+        self.n.quien = lambda exe: (exe.read_text().startswith("lena"), tuple(map(int, exe.read_text().split()[1].split("."))))
+        self.n.PROGRAMA.write_text("oficial 0.2.42")
+        abre, self.n.time = [True], mock.Mock(monotonic=iter(range(10_000)).__next__)
+
+        def abrir():
+            self.abierto = abre.pop(0) if abre else True
+        self.n.abrir = abrir
+        self.n.mandar = lambda orden: (self.mando.append(orden), setattr(self, "abierto", orden != "quit"))
+        with self.assertRaises(SystemExit):  # todavía no se ha construido
+            self.n.main("version", "lena")
+        self.n.CON_LENA.write_text("lena 0.2.42")
+        self.assertIn("a mí", self.n.main("version", "lena"))
+        self.assertEqual((self.n.PROGRAMA.read_text(), self.n.OFICIAL.read_text(), self.mando, self.abierto), ("lena 0.2.42", "oficial 0.2.42", ["quit"], True))
+        self.assertIn("Ya estaba", self.n.main("version", "lena"))
+        self.assertIn("volvió", self.n.main("version", "oficial"))
+        self.assertIn("el oficial", self.n.main("version"))
+        abre[:] = [False]  # el mío no abre: vuelve el que había
+        with self.assertRaises(SystemExit) as e:
+            self.n.main("version", "lena")
+        self.assertIn("dejé el que había", str(e.exception))
+        self.assertEqual((self.n.PROGRAMA.read_text(), self.abierto), ("oficial 0.2.42", True))
+        self.n.PROGRAMA.write_text("oficial 0.3.0")  # salió uno nuevo: poner el mío sería devolverlo
+        with self.assertRaises(SystemExit) as e:
+            self.n.main("version", "lena")
+        self.assertIn("rehacer", str(e.exception))
+        self.assertEqual(sorted(x.name for x in casa.glob("norbanner.*")), ["norbanner.exe"])
 
     def test_lo_que_dice_el_archivo_lo_entiende_el_guion(self):
         d = json.loads((CONECTADOS / "norbanner.json").read_text(encoding="utf-8"))["acciones"]

@@ -1,0 +1,1536 @@
+diff --git a/apps/shell/src/actions.rs b/apps/shell/src/actions.rs
+index 160e422..de06066 100644
+--- a/apps/shell/src/actions.rs
++++ b/apps/shell/src/actions.rs
+@@ -48,6 +48,8 @@ pub enum Action {
+     ClipboardHistory,
+     /// Windows' emoji panel, for the window that was in front.
+     EmojiPanel,
++    /// Asks Lena for something: her button, its menu or the launcher.
++    Lena(crate::lena::Wish),
+     /// Opens a web search for this text.
+     WebSearch(String),
+     Session(session::Action),
+diff --git a/apps/shell/src/app.rs b/apps/shell/src/app.rs
+index 9968af2..1c4595c 100644
+--- a/apps/shell/src/app.rs
++++ b/apps/shell/src/app.rs
+@@ -142,6 +142,9 @@ const REST_EVERY: Duration = Duration::from_secs(5 * 60);
+ const TIMER_POINTER: usize = 10;
+ const TIMER_LOGO: usize = 11;
+ const LOGO_EVERY: u32 = 40;
++/// Moves Lena's light, only while she has it.
++const TIMER_LENA: usize = 71;
++const LENA_EVERY: u32 = 50;
+ /// The pointer may have rested long enough on an edge shared with another
+ /// monitor.
+ const TIMER_DWELL: usize = 40;
+@@ -412,13 +415,25 @@ unsafe extern "system" fn win_event(
+ /// so the sender gets an immediate answer).
+ pub fn is_known_command(command: &str) -> bool {
+     let words: Vec<&str> = command.split_whitespace().collect();
++    // Lena: what she is doing, and what she told the user.
++    match words.as_slice() {
++        ["lena", "state", word] => return crate::lena::Doing::parse(word).is_some(),
++        ["lena", "tell", _, ..] => return true,
++        _ => {}
++    }
+     matches!(
+         words.as_slice(),
+         ["drawers", "close"]
+             | [
+                 "drawers",
+                 "toggle" | "open" | "close",
+-                "launcher" | "session" | "dashboard" | "wifi" | "bluetooth" | "battery"
++                "launcher"
++                    | "session"
++                    | "dashboard"
++                    | "wifi"
++                    | "bluetooth"
++                    | "battery"
++                    | "notifications"
+             ]
+             | [
+                 "launcher" | "session" | "dashboard",
+@@ -435,7 +450,7 @@ pub fn is_known_command(command: &str) -> bool {
+             | ["workspace", _]
+             | ["osd", "show" | "mixer"]
+             | [
+-                "wifi" | "bluetooth" | "battery",
++                "wifi" | "bluetooth" | "battery" | "notifications",
+                 "toggle" | "open" | "close"
+             ]
+             | ["update", "available" | "progress", _]
+@@ -3395,6 +3410,36 @@ impl App {
+         });
+     }
+ 
++    /// The right-click menu of Lena's button.
++    fn lena_menu(&mut self, i: usize, x: i32, y: i32) {
++        use crate::lena::{Doing, Wish};
++        let word = strings::word;
++        let doing = self.state.lena.doing;
++        let items: Vec<crate::menu::Item> = if doing == Doing::Away {
++            vec![Some((1, word("lena_open")))]
++        } else {
++            let hears = doing != Doing::Muted;
++            vec![
++                Some((2, word("lena_write"))),
++                Some((3, word("lena_day"))),
++                Some((4, word(if hears { "lena_deaf" } else { "lena_hear" }))),
++                None,
++                Some((5, word("lena_settings"))),
++            ]
++        };
++        let screen = &self.screens[i];
++        let (owner, left, top) = (screen.hwnd, screen.rect.left, screen.rect.top);
++        let wish = match crate::menu::show(self.menu_ctx(), owner, left + x, top + y, &items) {
++            Some(1) => Wish::Talk,
++            Some(2) => Wish::Write,
++            Some(3) => Wish::Day,
++            Some(4) => Wish::Microphone,
++            Some(5) => Wish::Settings,
++            _ => return,
++        };
++        self.perform(Action::Lena(wish));
++    }
++
+     /// The right-click menu of the app under the pointer, in the bar or the
+     /// launcher: pin or unpin it, open another window, close its windows.
+     /// (`lx`, `ly`) is the pointer in logical pixels, (`x`, `y`) in the
+@@ -3439,6 +3484,9 @@ impl App {
+                     Some(Action::OpenTrayApp(path)) => {
+                         return self.tray_menu(i, &path, x, y);
+                     }
++                    Some(Action::Lena(_)) if !screen.launcher.wanted => {
++                        return self.lena_menu(i, x, y);
++                    }
+                     Some(Action::OpenFolder(crate::modules::bar::MORE)) => return,
+                     // One of the apps the bar has no room for.
+                     Some(action @ Action::ActivateApp { .. }) => {
+@@ -4973,8 +5021,12 @@ impl App {
+     /// background: it looks for a newer version, then installs it or tells
+     /// the shell (Settings → automatic updates). The shell itself never
+     /// touches the network.
++    ///
++    /// With automatic updates on, this build does not ask: the official
++    /// version would take its place, and Lena would go without a word.
+     fn maybe_check_for_update(&mut self) {
+         if !self.config.general.check_updates
++            || self.config.general.auto_update
+             || self.state.update.is_some()
+             || !self.update_check.due(SystemTime::now())
+             || idle_for() < UPDATE_IDLE
+@@ -5251,6 +5303,16 @@ impl App {
+                     }
+                 });
+             }
++            Action::Lena(wish) => {
++                self.close_keyboard_drawers();
++                if !crate::lena::ask(&wish) {
++                    // Closed: her shortcut in the Start menu opens her.
++                    let hers = self.state.apps.iter().find(|a| a.name == crate::lena::NAME);
++                    if let Some(id) = hers.map(|a| a.id.clone()) {
++                        shell_launcher::open_detached(&id);
++                    }
++                }
++            }
+             Action::WebSearch(query) => {
+                 self.close_keyboard_drawers();
+                 let encoded: String = query
+@@ -5997,6 +6059,10 @@ impl App {
+         if source.is_empty() {
+             return;
+         }
++        // She plays out of sight: only she can bring her player here.
++        if source == crate::lena::NAME {
++            return self.perform(Action::Lena(crate::lena::Wish::Player));
++        }
+         let found = self
+             .state
+             .desktop_apps
+@@ -6163,7 +6229,36 @@ impl App {
+         }
+     }
+ 
++    /// Lena is doing something else: her button and the light show it.
++    fn lena_does(&mut self, doing: crate::lena::Doing) {
++        if self.state.lena.set(doing, Instant::now()) {
++            // SAFETY: Starts a timer on our own window, which stops it once
++            // the light is out.
++            unsafe { SetTimer(Some(self.control), TIMER_LENA, LENA_EVERY, None) };
++            for screen in &mut self.screens {
++                screen.tick |= !screen.is_fullscreen;
++            }
++        }
++    }
++
++    /// Every few seconds: whether she closed, or was open before the shell.
++    fn look_for_lena(&mut self) {
++        let away = self.state.lena.doing == crate::lena::Doing::Away;
++        match (crate::lena::is_open(), away) {
++            (true, true) => {
++                crate::lena::ask(&crate::lena::Wish::Hello);
++            }
++            (false, false) => self.lena_does(crate::lena::Doing::Away),
++            _ => {}
++        }
++    }
++
+     fn command(&mut self, command: &str) {
++        // Its lines are kept: the first is the title.
++        if let Some(told) = command.strip_prefix("lena tell ") {
++            let kind = crate::inbox::Kind::Info;
++            return self.remember(kind, crate::lena::NAME, told.trim());
++        }
+         let words: Vec<&str> = command.split_whitespace().collect();
+         match words.as_slice() {
+             ["drawers", "close"] => self.perform(Action::CloseDrawers),
+@@ -6199,6 +6294,11 @@ impl App {
+                     }
+                 }
+             }
++            ["lena", "state", word] => {
++                if let Some(doing) = crate::lena::Doing::parse(word) {
++                    self.lena_does(doing);
++                }
++            }
+             ["quit"] => self.quit = true,
+             ["reload"] => self.reload_config(),
+             ["apps", "reload"] => self.reload_apps(),
+@@ -6859,6 +6959,17 @@ impl App {
+                     screen.tick |= shows_logo(screen, border);
+                 }
+             }
++            Event::Timer(TIMER_LENA) => {
++                if self.state.lena.light(now).is_none() {
++                    // SAFETY: Stops our own window's timer.
++                    unsafe {
++                        let _ = KillTimer(Some(self.control), TIMER_LENA);
++                    }
++                }
++                for screen in &mut self.screens {
++                    screen.tick |= !screen.is_fullscreen;
++                }
++            }
+             Event::Timer(TIMER_WAVE) => {
+                 for screen in &mut self.screens {
+                     screen.dirty |= screen.lyrics.wanted;
+@@ -6974,6 +7085,7 @@ impl App {
+             }
+             Event::CheckGpu => {
+                 self.check_gpu();
++                self.look_for_lena();
+             }
+             Event::Quit => self.quit = true,
+         }
+@@ -8886,6 +8998,11 @@ mod tests {
+         assert!(is_known_command("drawers close bluetooth"));
+         assert!(is_known_command("drawers toggle battery"));
+         assert!(is_known_command("battery toggle"));
++        assert!(is_known_command("notifications toggle"));
++        assert!(is_known_command("lena state listening"));
++        assert!(is_known_command("lena tell Se acabó el arroz"));
++        assert!(!is_known_command("lena state dancing"));
++        assert!(!is_known_command("lena tell"));
+         assert!(is_known_command("launcher toggle"));
+         assert!(!is_known_command("drawers toggle"));
+         assert!(!is_known_command("drawers toggle unknown"));
+diff --git a/apps/shell/src/lena.rs b/apps/shell/src/lena.rs
+new file mode 100644
+index 0000000..ba2c484
+--- /dev/null
++++ b/apps/shell/src/lena.rs
+@@ -0,0 +1,271 @@
++//! Lena, the user's assistant, as one more part of the shell. What she is
++//! doing shows on her button in the bar and lights the neon frame, and what
++//! she tells the user stays in the notification centre. She is a program of
++//! her own: the two talk with window messages, and each goes on without the
++//! other.
++
++use std::{
++    f32::consts::TAU,
++    sync::OnceLock,
++    time::{Duration, Instant},
++};
++
++use norbanner_shell::icons::IconImage;
++use norbanner_theme::Color;
++use windows::{
++    Win32::{
++        Foundation::{HWND, LPARAM, WPARAM},
++        System::DataExchange::COPYDATASTRUCT,
++        UI::WindowsAndMessaging::{
++            AllowSetForegroundWindow, FindWindowW, GetWindowThreadProcessId, PostMessageW,
++            SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_APP, WM_COPYDATA,
++        },
++    },
++    core::{PCWSTR, w},
++};
++
++/// Her name: the source of the songs she plays and the title of her notices.
++pub const NAME: &str = "Lena";
++/// The class of the hidden window where she hears the shell.
++const WINDOW_CLASS: PCWSTR = w!("LenaEnLaBarra");
++/// The message that carries a [`Wish`].
++const WISH: u32 = WM_APP + 0x4c;
++/// `dwData` that marks a `WM_COPYDATA` as something the user typed for her.
++const TEXT_TAG: usize = 0x414e_454c; // "LENA"
++/// How long the light takes to come and to go.
++const COMES: Duration = Duration::from_millis(220);
++const GOES: Duration = Duration::from_millis(500);
++
++/// What the user wants of her, from the bar. The numbers are hers too
++/// (`windows/barra.py`).
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub enum Wish {
++    /// Say what you are doing: the shell just started, or she did.
++    Hello,
++    /// A click on her button: to be heard without saying her name, or for
++    /// her to stop talking.
++    Talk,
++    Write,
++    Day,
++    /// Stop or start listening.
++    Microphone,
++    Settings,
++    /// Bring her music player to the front.
++    Player,
++    /// Something typed in the launcher.
++    Text(String),
++}
++
++impl Wish {
++    fn code(&self) -> usize {
++        match self {
++            Self::Hello => 0,
++            Self::Talk => 1,
++            Self::Write => 2,
++            Self::Day => 3,
++            Self::Microphone => 4,
++            Self::Settings => 5,
++            Self::Player => 6,
++            Self::Text(_) => 7,
++        }
++    }
++}
++
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub enum Doing {
++    /// Closed.
++    #[default]
++    Away,
++    /// Open, with the microphone off.
++    Muted,
++    Idle,
++    Listening,
++    Thinking,
++    Speaking,
++    /// She needs a yes or a no.
++    Asking,
++}
++
++impl Doing {
++    pub fn parse(word: &str) -> Option<Self> {
++        Some(match word {
++            "away" => Self::Away,
++            "muted" => Self::Muted,
++            "idle" => Self::Idle,
++            "listening" => Self::Listening,
++            "thinking" => Self::Thinking,
++            "speaking" => Self::Speaking,
++            "asking" => Self::Asking,
++            _ => return None,
++        })
++    }
++
++    /// Whether the light is on and moving.
++    fn lit(self) -> bool {
++        !matches!(self, Self::Away | Self::Muted | Self::Idle)
++    }
++}
++
++#[derive(Clone, Copy, Debug, Default)]
++pub struct Lena {
++    pub doing: Doing,
++    before: Doing,
++    since: Option<Instant>,
++    /// When her light came on, whatever she has done since.
++    lit_at: Option<Instant>,
++}
++
++impl Lena {
++    /// Whether this is new.
++    pub fn set(&mut self, doing: Doing, now: Instant) -> bool {
++        if doing == self.doing {
++            return false;
++        }
++        if doing.lit() && !self.doing.lit() {
++            self.lit_at = Some(now);
++        }
++        *self = Self {
++            doing,
++            before: self.doing,
++            since: Some(now),
++            ..*self
++        };
++        true
++    }
++
++    /// What her light shows and how much of it, from 0 to 1; `None` when it
++    /// is out.
++    pub fn light(&self, now: Instant) -> Option<(Doing, f32)> {
++        let part = |from: Option<Instant>, whole: Duration| {
++            from.map_or(1.0, |at| {
++                (now.saturating_duration_since(at).as_secs_f32() / whole.as_secs_f32()).min(1.0)
++            })
++        };
++        if self.doing.lit() {
++            Some((self.doing, part(self.lit_at, COMES)))
++        } else if self.before.lit() {
++            let left = 1.0 - part(self.since, GOES);
++            (left > 0.0).then_some((self.before, left))
++        } else {
++            None
++        }
++    }
++}
++
++/// How bright the light is at `now`, from 0 to 1: each thing she does moves
++/// in its own way.
++pub fn pulse(doing: Doing, now: Instant) -> f32 {
++    static START: OnceLock<Instant> = OnceLock::new();
++    let t = now
++        .saturating_duration_since(*START.get_or_init(Instant::now))
++        .as_secs_f32();
++    let wave = |each: f32| (t * TAU / each).sin() * 0.5 + 0.5;
++    match doing {
++        Doing::Listening => 0.7 + 0.3 * wave(1.8),
++        Doing::Thinking => 0.3 + 0.35 * wave(1.1),
++        // Uneven, as a voice.
++        Doing::Speaking => 0.4 + 0.6 * (wave(0.31) * 0.55 + wave(0.83) * 0.45),
++        Doing::Asking => 0.35 + 0.65 * wave(0.9),
++        Doing::Away | Doing::Muted | Doing::Idle => 0.0,
++    }
++}
++
++/// Her colour, the one of her ring and her menus.
++pub const fn colour() -> Color {
++    Color::rgba(1.0, 0.302, 0.427, 1.0)
++}
++
++/// Her face. Requires COM on the calling thread.
++pub fn face() -> Option<&'static IconImage> {
++    static FACE: OnceLock<Option<IconImage>> = OnceLock::new();
++    FACE.get_or_init(|| {
++        let bytes = include_bytes!("../../../assets/brand/lena.png");
++        norbanner_shell::imagery::decode(bytes, 128, 1_000_000)
++    })
++    .as_ref()
++}
++
++fn window() -> Option<HWND> {
++    // SAFETY: Read-only window lookup.
++    unsafe { FindWindowW(WINDOW_CLASS, None).ok() }
++}
++
++pub fn is_open() -> bool {
++    window().is_some()
++}
++
++/// Tells her what the user wants. `false`: she is not open.
++pub fn ask(wish: &Wish) -> bool {
++    let Some(her) = window() else { return false };
++    // SAFETY: Plain messages to a window; the text outlives the synchronous
++    // call and she copies it before returning.
++    unsafe {
++        // What the user asked for may have to come to the front.
++        let mut process = 0;
++        GetWindowThreadProcessId(her, Some(&mut process));
++        let _ = AllowSetForegroundWindow(process);
++        if let Wish::Text(text) = wish {
++            let data = COPYDATASTRUCT {
++                dwData: TEXT_TAG,
++                cbData: u32::try_from(text.len()).unwrap_or(0),
++                lpData: text.as_ptr() as *mut core::ffi::c_void,
++            };
++            let data = LPARAM(std::ptr::from_ref(&data) as isize);
++            let flags = SMTO_ABORTIFHUNG;
++            SendMessageTimeoutW(her, WM_COPYDATA, WPARAM(0), data, flags, 500, None).0 != 0
++        } else {
++            PostMessageW(Some(her), WISH, WPARAM(wish.code()), LPARAM(0)).is_ok()
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn her_light_comes_and_goes_softly() {
++        let start = Instant::now();
++        let at = |ms: u64| start + Duration::from_millis(ms);
++        let mut lena = Lena::default();
++        assert_eq!(lena.light(start), None);
++        assert!(lena.set(Doing::Idle, start));
++        assert_eq!(lena.light(at(50)), None);
++        assert!(lena.set(Doing::Listening, at(100)));
++        assert!(!lena.set(Doing::Listening, at(150)));
++        assert_eq!(lena.light(at(100)), Some((Doing::Listening, 0.0)));
++        assert_eq!(lena.light(at(500)), Some((Doing::Listening, 1.0)));
++        // Still lit from one thing to the next.
++        lena.set(Doing::Thinking, at(600));
++        assert_eq!(lena.light(at(600)), Some((Doing::Thinking, 1.0)));
++        lena.set(Doing::Idle, at(700));
++        let (doing, left) = lena.light(at(950)).unwrap_or_default();
++        assert_eq!(doing, Doing::Thinking);
++        assert!((0.4..0.6).contains(&left));
++        assert_eq!(lena.light(at(1300)), None);
++    }
++
++    #[test]
++    fn every_word_she_says_is_known() {
++        for word in [
++            "away",
++            "muted",
++            "idle",
++            "listening",
++            "thinking",
++            "speaking",
++            "asking",
++        ] {
++            assert!(Doing::parse(word).is_some(), "{word}");
++        }
++        assert_eq!(Doing::parse("dancing"), None);
++        for doing in [
++            Doing::Listening,
++            Doing::Thinking,
++            Doing::Speaking,
++            Doing::Asking,
++        ] {
++            assert!((0.0..=1.0).contains(&pulse(doing, Instant::now())));
++        }
++    }
++}
+diff --git a/apps/shell/src/main.rs b/apps/shell/src/main.rs
+index c82a718..dbb30f8 100644
+--- a/apps/shell/src/main.rs
++++ b/apps/shell/src/main.rs
+@@ -35,6 +35,7 @@ mod hotkeys;
+ mod icons;
+ mod inbox;
+ mod layout;
++mod lena;
+ mod live_wallpaper;
+ mod lyrics;
+ mod media;
+diff --git a/apps/shell/src/modules/bar.rs b/apps/shell/src/modules/bar.rs
+index 27705f0..8323a90 100644
+--- a/apps/shell/src/modules/bar.rs
++++ b/apps/shell/src/modules/bar.rs
+@@ -49,6 +49,8 @@ pub struct BarState {
+     pub battery: Option<Rect>,
+     /// The bell last frame, for the notification centre.
+     pub inbox: Option<Rect>,
++    /// Lena's button last frame, which her light redraws.
++    pub lena: Option<Rect>,
+     /// The power button (the user's picture) last frame, for the session
+     /// bubble.
+     pub power: Option<Rect>,
+@@ -84,6 +86,7 @@ impl Default for BarState {
+             keyboard: None,
+             battery: None,
+             inbox: None,
++            lena: None,
+             power: None,
+             logo: None,
+             folder_tiles: Vec::new(),
+@@ -140,6 +143,7 @@ enum Entry {
+     ClaudeQuota,
+     Clock,
+     StatusIcons,
++    Lena,
+     Inbox,
+     Power,
+     Music,
+@@ -156,6 +160,7 @@ fn entry(id: &str) -> Option<Entry> {
+         "claudeQuota" => Entry::ClaudeQuota,
+         "clock" => Entry::Clock,
+         "statusIcons" => Entry::StatusIcons,
++        "lena" => Entry::Lena,
+         "notifications" => Entry::Inbox,
+         "power" => Entry::Power,
+         "music" => Entry::Music,
+@@ -163,6 +168,25 @@ fn entry(id: &str) -> Option<Entry> {
+     })
+ }
+ 
++/// The bar's items, in the user's order. Lena goes beside the bell when the
++/// list, which the official Norbanner writes too, does not name her; there,
++/// off, she does not show.
++fn shown(config: &Config) -> Vec<Entry> {
++    let list = &config.bar.entries;
++    let mut entries: Vec<Entry> = list
++        .iter()
++        .filter(|e| e.enabled)
++        .filter_map(|e| entry(&e.id))
++        .collect();
++    if !list.iter().any(|e| e.id == "lena") {
++        let at = [Entry::Inbox, Entry::Power]
++            .iter()
++            .find_map(|near| entries.iter().position(|e| e == near));
++        entries.insert(at.unwrap_or(entries.len()), Entry::Lena);
++    }
++    entries
++}
++
+ /// What the bar leaves out when the screen is too short for everything.
+ /// The open apps go last: first the weekday and the tray button, then fewer
+ /// app tiles. Weather stays visible because it is a configured bar item.
+@@ -298,6 +322,7 @@ impl<'a> Sizes<'a> {
+             Entry::Tray if fit.no_tray => 0.0,
+             Entry::Tray => inner * 0.6,
+             Entry::Inbox => inner * 0.72,
++            Entry::Lena => inner * 0.9,
+             Entry::Weather => self.weather,
+             Entry::ClaudeQuota => quota_length(ui.t, vertical, &self.quota_widths),
+             Entry::Clock if vertical => clock_height(ui, fit),
+@@ -338,6 +363,10 @@ fn item(
+         }
+         Entry::Clock => clock(ui, rect, fit, along),
+         Entry::StatusIcons => status_icons(ui, rect, state, along, sizes.keyboard),
++        Entry::Lena => {
++            state.lena = Some(rect);
++            lena(ui, rect);
++        }
+         Entry::Inbox => {
+             state.inbox = Some(rect);
+             bell(ui, rect);
+@@ -376,6 +405,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
+     state.keyboard = None;
+     state.battery = None;
+     state.inbox = None;
++    state.lena = None;
+     state.power = None;
+     state.logo = None;
+     if let Some(style) = Pieces::of(ui.config) {
+@@ -387,14 +417,7 @@ pub fn draw(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize) {
+     let along = Along::of(bar);
+     let (cross_start, cross_len) = along.cross(bar);
+     let cross = cross_start + (cross_len - inner) / 2.0;
+-    let entries: Vec<Entry> = ui
+-        .config
+-        .bar
+-        .entries
+-        .iter()
+-        .filter(|e| e.enabled)
+-        .filter_map(|e| entry(&e.id))
+-        .collect();
++    let entries = shown(ui.config);
+ 
+     // Heights of fixed entries. The active window takes what its name
+     // needs (up to what is left); spacers share the rest. Entries with
+@@ -644,14 +667,7 @@ fn draw_pieces(ui: &mut Ui, bar: Rect, state: &mut BarState, monitor: isize, sty
+     let cross = cross_start + margin;
+     // The panes are the items' background: no other inside them.
+     ui.layer = ui.layer.with_alpha(0.0);
+-    let entries: Vec<Entry> = ui
+-        .config
+-        .bar
+-        .entries
+-        .iter()
+-        .filter(|e| e.enabled)
+-        .filter_map(|e| entry(&e.id))
+-        .collect();
++    let entries = shown(ui.config);
+     let sizes = Sizes::of(ui, &entries, along, monitor);
+     let gap = t.spacing.small;
+     let cells = cells(ui);
+@@ -1674,6 +1690,77 @@ fn tray(ui: &mut Ui, rect: Rect) {
+     );
+ }
+ 
++/// The key of Lena's face in the cache of images.
++pub fn lena_key() -> u64 {
++    image_key("lena's face")
++}
++
++/// Lena's button: her face, and around it what she is doing. A ring that
++/// breathes while she listens, one that turns while she thinks and one that
++/// beats while she speaks; dim when she is closed.
++fn lena(ui: &mut Ui, rect: Rect) {
++    use crate::lena::{Doing, Wish, colour, face, pulse};
++    let pal = *ui.pal;
++    let state = ui.state;
++    let doing = state.lena.doing;
++    let hovered = ui.hovered(rect);
++    ui.click(rect, Action::Lena(Wish::Talk));
++    let side = ui.t.bar_inner * if hovered { 0.76 } else { 0.7 };
++    let picture = rect.centered(side, side);
++    let (cx, cy) = rect.center();
++    if let Some(face) = face() {
++        ui.p.image(lena_key(), face, picture, side / 2.0);
++    } else {
++        ui.p.circle(cx, cy, side / 2.0, colour());
++    }
++    if doing == Doing::Away {
++        let veil = pal.surface.with_alpha(if hovered { 0.35 } else { 0.6 });
++        ui.p.circle(cx, cy, side / 2.0 + 0.5, veil);
++    }
++    let radius = side / 2.0 + 1.5;
++    let width = (side * 0.075).max(1.75);
++    let round = std::f32::consts::TAU;
++    match state.lena.light(ui.now) {
++        Some((shows @ Doing::Thinking, shown)) => {
++            let turn = ui.now.duration_since(*EQ_START.get_or_init(Instant::now));
++            let start = (turn.as_secs_f32() * 0.9).fract() * round;
++            let sweep = round * (0.2 + 0.25 * pulse(shows, ui.now));
++            let faint = colour().with_alpha(0.25 * shown);
++            ui.p.arc(cx, cy, radius, 0.0, round, width, faint);
++            let ink = colour().with_alpha(shown);
++            ui.p.arc(cx, cy, radius, start, sweep, width, ink);
++        }
++        Some((shows, shown)) => {
++            let beat = pulse(shows, ui.now);
++            let ink = colour().with_alpha((0.45 + 0.55 * beat) * shown);
++            let grown = if shows == Doing::Speaking {
++                width * (0.7 + 0.8 * beat)
++            } else {
++                width
++            };
++            ui.p.arc(cx, cy, radius, 0.0, round, grown, ink);
++        }
++        None => {}
++    }
++    match doing {
++        Doing::Asking => {
++            let ink = (pal.error, pal.on_error);
++            corner_badge(ui.p, picture, Corner::Top, "!", ink);
++        }
++        Doing::Muted => {
++            // The microphone, crossed out.
++            let r = side * 0.24;
++            let (x, y) = (picture.right() - r * 0.7, picture.bottom() - r * 0.7);
++            ui.p.circle(x, y, r + 1.25, pal.surface);
++            ui.p.circle(x, y, r, pal.outline);
++            ui.p.icon(icons::MIC, x, y, r * 1.4, 1.0, pal.surface);
++            let c = r * 0.55;
++            ui.p.line((x - c, y - c), (x + c, y + c), 1.25, pal.surface);
++        }
++        _ => {}
++    }
++}
++
+ /// The bell of the notification centre, with how many notices are unread.
+ fn bell(ui: &mut Ui, rect: Rect) {
+     let pal = *ui.pal;
+diff --git a/apps/shell/src/modules/inbox.rs b/apps/shell/src/modules/inbox.rs
+index a9bbaa4..3e34160 100644
+--- a/apps/shell/src/modules/inbox.rs
++++ b/apps/shell/src/modules/inbox.rs
+@@ -159,8 +159,13 @@ fn row(ui: &mut Ui, at: Rect, entry: &Entry, now: u64) {
+     let pad = t.spacing.medium;
+     let dot = t.font.normal * 2.3;
+     let (cx, cy) = (at.x + pad + dot / 2.0, at.center().1);
+-    ui.p.circle(cx, cy, dot / 2.0, ink.with_alpha(0.16));
+-    ui.p.icon(glyph, cx, cy, dot * 0.6, 1.0, ink);
++    if let Some(face) = crate::lena::face().filter(|_| entry.title == crate::lena::NAME) {
++        let at = Rect::new(cx - dot / 2.0, cy - dot / 2.0, dot, dot);
++        ui.p.image(super::bar::lena_key(), face, at, dot / 2.0);
++    } else {
++        ui.p.circle(cx, cy, dot / 2.0, ink.with_alpha(0.16));
++        ui.p.icon(glyph, cx, cy, dot * 0.6, 1.0, ink);
++    }
+ 
+     let side = t.font.normal * 1.9;
+     let close = Rect::new(at.right() - side - 4.0, at.y + 4.0, side, side);
+diff --git a/apps/shell/src/modules/launcher.rs b/apps/shell/src/modules/launcher.rs
+index 1bb14f5..1dfcb93 100644
+--- a/apps/shell/src/modules/launcher.rs
++++ b/apps/shell/src/modules/launcher.rs
+@@ -544,6 +544,18 @@ impl LauncherState {
+                     },
+                 ));
+                 items.push(web);
++                if crate::lena::is_open() {
++                    items.push(Item {
++                        kind: Kind::Run(Action::Lena(crate::lena::Wish::Text(
++                            query.trim().to_string(),
++                        ))),
++                        title: crate::strings::word("lena_ask").replace("{}", query.trim()),
++                        subtitle: String::new(),
++                        glyph: icons::CHAT,
++                        tag: "",
++                        group: 0,
++                    });
++                }
+                 items
+             };
+         self.selected = self.selected.min(self.items.len().saturating_sub(1));
+diff --git a/apps/shell/src/modules/neon.rs b/apps/shell/src/modules/neon.rs
+index 3d430fb..766cb12 100644
+--- a/apps/shell/src/modules/neon.rs
++++ b/apps/shell/src/modules/neon.rs
+@@ -5,7 +5,8 @@
+ //! colour and strength. Off in the settings (Appearance → neon frame), the
+ //! desktop's menu or `>neon`, and in the performance profile. While nothing
+ //! plays the song's colour goes out and the user's own stays lit, still:
+-//! nothing is redrawn for it.
++//! nothing is redrawn for it. Lena takes it, in her colour, while she listens,
++//! thinks or speaks.
+ 
+ use std::{sync::OnceLock, time::Instant};
+ 
+@@ -32,6 +33,9 @@ pub fn light(config: &Config, state: &SystemState, now: Instant) -> Option<Light
+     if !config.appearance.neon() {
+         return None;
+     }
++    if let Some((doing, shown)) = state.lena.light(now) {
++        return Some(hers(config, crate::lena::pulse(doing, now), shown));
++    }
+     let playing = state.media.as_ref().is_some_and(|t| t.playing);
+     let own = norbanner_config::parse_hex(&config.appearance.neon_color).map(Color::from_u32);
+     let colour = match own {
+@@ -71,6 +75,19 @@ pub fn light(config: &Config, state: &SystemState, now: Instant) -> Option<Light
+     })
+ }
+ 
++/// The light while Lena has it, as wide and as far as the user likes it.
++fn hers(config: &Config, pulse: f32, shown: f32) -> Light {
++    let look = &config.appearance;
++    let strength = (0.25 + 0.7 * pulse) * look.neon_intensity.clamp(0.2, 2.0);
++    let expand = look.neon_expand.clamp(0.0, 3.0);
++    let height = look.neon_height.clamp(0.25, 4.0);
++    Light {
++        colour: crate::lena::colour().with_alpha(strength.clamp(0.0, 1.0) * shown),
++        width: 1.6 * look.neon_width.clamp(0.25, 4.0),
++        reach: (6.0 + 10.0 * pulse * expand) * height,
++    }
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -95,6 +112,24 @@ mod tests {
+         assert_eq!(lit, Some((0.0, 1.0)));
+     }
+ 
++    #[test]
++    fn lena_takes_the_light_and_gives_it_back() {
++        let mut config = Config::default();
++        let start = Instant::now();
++        let later = start + Duration::from_secs(1);
++        let mut state = song(true);
++        state.lena.set(crate::lena::Doing::Listening, start);
++        let lit = light(&config, &state, later).map(|l| l.colour.r);
++        assert_eq!(lit, Some(crate::lena::colour().r));
++        state.lena.set(crate::lena::Doing::Idle, later);
++        let after = light(&config, &state, later + Duration::from_secs(1)).map(|l| l.colour.r);
++        assert_eq!(after, Some(0.0));
++        // Off is off, also for her.
++        config.appearance.neon_frame = false;
++        state.lena.set(crate::lena::Doing::Speaking, later);
++        assert!(light(&config, &state, later + Duration::from_secs(1)).is_none());
++    }
++
+     #[test]
+     fn an_own_colour_stays_and_stands_still_without_music() {
+         let mut config = Config::default();
+diff --git a/apps/shell/src/screen/preview.rs b/apps/shell/src/screen/preview.rs
+index ae0b3ca..3c71f19 100644
+--- a/apps/shell/src/screen/preview.rs
++++ b/apps/shell/src/screen/preview.rs
+@@ -2034,3 +2034,88 @@ fn notification_centre() -> Result<()> {
+     }
+     Ok(())
+ }
++
++/// Lena's button in the bar and her light around the windows, for each thing
++/// she does; with the user's own settings, and with a bar without a frame.
++#[test]
++#[ignore = "writes pictures; needs a GPU and NORBANNER_PREVIEW"]
++fn lena_in_the_bar() -> Result<()> {
++    use crate::lena::{Doing, NAME, Wish};
++    let Ok(folder) = std::env::var("NORBANNER_PREVIEW") else {
++        return Ok(());
++    };
++    let folder = PathBuf::from(folder);
++    // SAFETY: COM for this test thread.
++    let _ = unsafe {
++        windows::Win32::System::Com::CoInitializeEx(
++            None,
++            windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
++        )
++    };
++    register_class()?;
++    crate::strings::set_language(norbanner_config::Language::Es);
++    let gpu = Gpu::new()?;
++    let rect = RECT {
++        left: -20_000,
++        top: 0,
++        right: -20_000 + 1920,
++        bottom: 1080,
++    };
++    let (own, _) = norbanner_config::load_or_default(&norbanner_config::default_path());
++    let (launcher, session) = (LauncherState::default(), SessionState::default());
++    for (name, doing) in [
++        ("away", Doing::Away),
++        ("muted", Doing::Muted),
++        ("idle", Doing::Idle),
++        ("listening", Doing::Listening),
++        ("thinking", Doing::Thinking),
++        ("speaking", Doing::Speaking),
++        ("asking", Doing::Asking),
++        ("told", Doing::Idle),
++        ("islands", Doing::Listening),
++    ] {
++        let mut config = own.clone();
++        config.appearance.anim_scale = 0.0;
++        if name == "islands" {
++            config.bar.style = "islands".into();
++            config.bar.side = Side::Bottom;
++        }
++        let start = Instant::now();
++        let now = start + Duration::from_millis(450);
++        let mut state = SystemState {
++            clock: Clock::now(),
++            user_name: "Norbanner".into(),
++            ..Default::default()
++        };
++        state.lena.set(doing, start);
++        let told = name == "told";
++        if told {
++            let kind = crate::inbox::Kind::Info;
++            let when = crate::inbox::now();
++            state.inbox.push(kind, "Fondo cambiado", "", when - 600);
++            let text = "En 20 minutos tienes clase de pediatría.";
++            state.inbox.push(kind, NAME, text, when);
++            state.inbox.open();
++        }
++        let palette = Theme::from_source(0x0030_60d0, true, Variant::TonalSpot).palette;
++        let tokens = Tokens::for_scale(&config, 1.0);
++        let mut screen = Screen::new(&gpu, 1, rect, 1.0)?;
++        screen.inbox.set(told, 0.0, start);
++        for _ in 0..4 {
++            screen.dirty = true;
++            screen.draw(
++                &gpu, &config, &tokens, &palette, &state, &launcher, &session, now,
++            )?;
++        }
++        let hers = screen.bar_state.lena.map(|r| r.center());
++        let hit = hers.and_then(|(x, y)| {
++            let hit = screen.hit_at(x, y, |k| matches!(k, crate::ui::HitKind::Click(_)));
++            hit.map(|h| h.kind.clone())
++        });
++        let wanted = crate::ui::HitKind::Click(crate::actions::Action::Lena(Wish::Talk));
++        assert_eq!(hit, Some(wanted), "{name}");
++        let image = screen.surface.pixels(&gpu)?;
++        std::fs::write(folder.join(format!("lena-{name}.bgra")), &image.bgra)?;
++    }
++    Ok(())
++}
+diff --git a/apps/shell/src/state.rs b/apps/shell/src/state.rs
+index 6c51547..18a5c71 100644
+--- a/apps/shell/src/state.rs
++++ b/apps/shell/src/state.rs
+@@ -278,6 +278,8 @@ pub struct SystemState {
+     pub numbers_on: Option<isize>,
+     pub active: Option<ActiveWindow>,
+     pub media: Option<Track>,
++    /// Lena, the user's assistant.
++    pub lena: crate::lena::Lena,
+     /// Apps running in the background with a tray icon, for the bubble.
+     pub tray: Vec<TrayEntry>,
+     /// Apps with sound on the default speakers, for the mixer.
+diff --git a/apps/shell/src/strings.rs b/apps/shell/src/strings.rs
+index 505e3e7..514ffbf 100644
+--- a/apps/shell/src/strings.rs
++++ b/apps/shell/src/strings.rs
+@@ -1851,6 +1851,51 @@ const WORDS: &[(&str, [&str; 4])] = &[
+             "Economia de energia",
+         ],
+     ),
++    (
++        "lena_ask",
++        [
++            "Tell Lena: “{}”",
++            "Decirle a Lena: «{}»",
++            "Dire à Lena : « {} »",
++            "Dizer à Lena: “{}”",
++        ],
++    ),
++    (
++        "lena_write",
++        ["Write to her", "Escribirle", "Lui écrire", "Escrever para ela"],
++    ),
++    ("lena_day", ["My day", "Mi día", "Ma journée", "Meu dia"]),
++    (
++        "lena_deaf",
++        [
++            "Turn her microphone off",
++            "Que no me oiga",
++            "Couper son micro",
++            "Desligar o microfone",
++        ],
++    ),
++    (
++        "lena_hear",
++        [
++            "Turn her microphone on",
++            "Que me oiga",
++            "Activer son micro",
++            "Ligar o microfone",
++        ],
++    ),
++    (
++        "lena_settings",
++        [
++            "Her settings",
++            "Sus ajustes",
++            "Ses paramètres",
++            "Configurações dela",
++        ],
++    ),
++    (
++        "lena_open",
++        ["Open Lena", "Abrir a Lena", "Ouvrir Lena", "Abrir a Lena"],
++    ),
+     (
+         "inbox_title",
+         [
+@@ -1886,10 +1931,10 @@ const WORDS: &[(&str, [&str; 4])] = &[
+     (
+         "inbox_update",
+         [
+-            "A new version is ready to install",
+-            "Hay una versión nueva para instalar",
+-            "Une nouvelle version est prête à installer",
+-            "Há uma nova versão para instalar",
++            "A new version is out; installing it removes Lena",
++            "Hay una versión nueva; instalarla quita a Lena",
++            "Une nouvelle version est sortie ; l'installer enlève Lena",
++            "Há uma nova versão; instalá-la tira a Lena",
+         ],
+     ),
+     (
+diff --git a/assets/brand/lena.png b/assets/brand/lena.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9b48369f3c77022fd7e7db0c7c6a37552ce4791
+GIT binary patch
+literal 26543
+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
+
+literal 0
+HcmV?d00001
+

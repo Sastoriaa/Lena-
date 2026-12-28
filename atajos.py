@@ -6,6 +6,7 @@ Solo se aceptan frases que coinciden enteras. Ante la mínima duda devuelve None
 import re
 
 import aparte
+import conectores
 import en_mano
 import fallos
 import mesas
@@ -144,6 +145,8 @@ def buscar(texto: str) -> tuple[str, dict] | None:
     for patron, herramienta, argumentos in _FIJAS:
         if re.fullmatch(patron, t):
             return herramienta, dict(argumentos)
+    if hecho := conectores.frase(t):  # las de los programas conectados
+        return hecho
     if m := re.fullmatch(r"(?:quita|quitale|apaga|termina|desactiva|sal|salte|salgamos)(?: del?| el)? modo(?: (?:de )?(\w+(?: \w+)?))?", t):
         return ("activar_modo", {"nombre": "normal", "minutos": 0}) if not m[1] or modos.cual(m[1]) else None
     if m := re.fullmatch(r"(?:(?:pon|ponme|ponte|activa|activame|entra|inicia|empieza|pasa|quiero|vamos)(?: (?:en|a|al|el|con))? )?(?:el )?modo (?:de )?(\w+(?: \w+)??)"

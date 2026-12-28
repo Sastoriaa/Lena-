@@ -28,7 +28,7 @@ def suyos() -> list:
 def al_dia() -> None:
     if suyos():
         return
-    p = subprocess.Popen([INDEXA], cwd=INDEXA.parent, creationflags=SIN_VENTANA)
+    p = subprocess.Popen([INDEXA], cwd=INDEXA.parent, creationflags=SIN_VENTANA | 0x4000)  # con calma
     limite, quieto = time.monotonic() + AL_DIA, 0
     import psutil
     yo = psutil.Process(p.pid)

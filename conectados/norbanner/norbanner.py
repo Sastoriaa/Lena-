@@ -2,7 +2,7 @@
 
     norbanner.py estado | panel <cual> <como> | cerrar | ir <n> | editar <si> | modo <cual> | colores <cual> | fondo <imagen>
     norbanner.py ajustes [palabra] | ajustar <clave> <valor> | poner <tipo> [--estilo x] [--lugar x] [--texto x] | quitar <tipo> | deshacer
-    norbanner.py abrir | reiniciar | salir
+    norbanner.py abrir | reiniciar | salir | version [lena | oficial]
 
 Las órdenes van por el mismo mensaje de Windows que usa `norbanner shell …`, y los ajustes por su `shell.json`, con su candado: los toma en vivo.
 """
@@ -12,6 +12,7 @@ import json
 import msvcrt
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -23,9 +24,11 @@ CARPETA = Path(os.environ["APPDATA"]) / "Norbanner"
 ARCHIVO, PROGRAMA = CARPETA / "shell.json", Path(os.environ["LOCALAPPDATA"]) / "Programs/Norbanner/norbanner.exe"
 ANTES = Path.home() / ".lena/norbanner.json"  # cómo estaba antes de cada cambio, para volver
 CUANTOS = 20
+# El que trae a Lena, hecho con `norbanner/construir.py`, y el oficial que había, para poder volver.
+CON_LENA, OFICIAL = Path.home() / ".lena/norbanner/norbanner.exe", Path.home() / ".lena/norbanner/oficial/norbanner.exe"
 COPYDATA, ES_ORDEN = 0x4A, 0x4D55454C
 
-PANELES = {"menu": "launcher", "tablero": "dashboard", "control": "session", "wifi": "wifi", "bluetooth": "bluetooth", "bateria": "battery"}
+PANELES = {"menu": "launcher", "tablero": "dashboard", "control": "session", "wifi": "wifi", "bluetooth": "bluetooth", "bateria": "battery", "notificaciones": "notifications"}
 COMO = {"abrir": "open", "cerrar": "close", "cambiar": "toggle"}
 VARIANTES = {"suave": "tonalSpot", "vivo": "vibrant", "expresivo": "expressive", "neutro": "neutral", "blanco y negro": "monochrome", "fiel": "fidelity",
              "contenido": "content", "arcoiris": "rainbow", "frutas": "fruitSalad"}
@@ -42,6 +45,8 @@ MEDIDAS = {"analog": (240, 240), "stacked": (220, 300), "words": (300, 290), "or
 
 LADOS = ("left", "right", "top", "bottom")
 SI = (True, False)
+COLORES = {"rojo": "#ff3b3b", "naranja": "#ff8a1f", "amarillo": "#ffd21f", "verde": "#2ee66b", "turquesa": "#1fe0c4", "celeste": "#4cc9ff", "azul": "#2f6bff",
+           "morado": "#9b4dff", "violeta": "#9b4dff", "lila": "#c39bff", "fucsia": "#ff2fd0", "rosado": "#ff7ac0", "rosa": "#ff7ac0", "blanco": "#ffffff"}
 # Lo que se puede cambiar: qué es, y qué valores acepta (una lista, o el menor y el mayor).
 AJUSTES = {
     "theme.mode": ("modo oscuro, claro o el de Windows", ("dark", "light", "system")), "theme.source": ("de dónde salen los colores: el fondo, Windows o uno propio", ("wallpaper", "accent", "custom")),
@@ -175,8 +180,9 @@ def valido(clave: str, valor: str):
     if acepta == "color":
         if dicho in ("", "vacio", "ninguno"):
             return ""
+        dicho = COLORES.get(dicho, dicho)
         if not re.fullmatch(r"#?[0-9a-f]{6}", dicho):
-            sys.exit("El color va como #rrggbb.")
+            sys.exit(f"El color va como #rrggbb, o uno de estos: {', '.join(COLORES)}.")
         return "#" + dicho.lstrip("#")
     if isinstance(acepta, list):
         try:
@@ -216,12 +222,14 @@ def ajustar(clave: str, valor: str) -> str:
         poner_en(d, clave, nuevo)
         if clave == "theme.sourceColor":  # si no, no se vería
             poner_en(d, "theme.source", "custom")
+        if clave == "appearance.neonColor" and nuevo:
+            poner_en(d, "appearance.neonFrame", True)
     guardar(cambiar)
     return f"Listo: {AJUSTES[clave][0]}, en {json.dumps(nuevo, ensure_ascii=False)}."
 
 
 def colores(cual: str) -> str:
-    dicho = llano(cual)
+    dicho = COLORES.get(llano(cual), llano(cual))
     if re.fullmatch(r"#?[0-9a-f]{6}", dicho):
         return ajustar("theme.sourceColor", dicho)
     if dicho in ("fondo", "del fondo", "los del fondo"):
@@ -306,8 +314,74 @@ def abrir() -> str:
     return "Abriendo Norbanner."
 
 
+def quien(exe: Path) -> tuple[bool, tuple[int, ...]]:
+    """Si es el que trae a Lena, y de qué versión salió."""
+    import win32api
+    v, (idioma, letras) = win32api.GetFileVersionInfo(str(exe), "\\"), win32api.GetFileVersionInfo(str(exe), "\\VarFileInfo\\Translation")[0]
+    nombre = win32api.GetFileVersionInfo(str(exe), f"\\StringFileInfo\\{idioma:04x}{letras:04x}\\FileDescription") or ""
+    return "Lena" in nombre, (v["FileVersionMS"] >> 16, v["FileVersionMS"] & 0xFFFF, v["FileVersionLS"] >> 16)
+
+
+def esperar(listo, segundos: float) -> bool:
+    limite = time.monotonic() + segundos
+    while not listo():
+        if time.monotonic() > limite:
+            return False
+        time.sleep(0.2)
+    return True
+
+
+def suelto() -> bool:
+    """Si ya nadie lo tiene abierto: mientras corre, Windows no deja escribirlo."""
+    try:
+        with open(PROGRAMA, "r+b"):
+            return True
+    except OSError:
+        return False
+
+
+def cambiar_por(exe: Path) -> bool:
+    """Cierra Norbanner, pone el otro en su lugar y lo abre si estaba abierto. Si el nuevo no abre, deja el que había."""
+    estaba, antes, nuevo = bool(prendido()), PROGRAMA.with_name("norbanner.antes"), PROGRAMA.with_name("norbanner.nuevo")
+    shutil.copy2(exe, nuevo)
+    shutil.copy2(PROGRAMA, antes)
+    if estaba:
+        mandar("quit")
+    if not esperar(suelto, 20):
+        sys.exit("Norbanner no se cerró, así que no cambié nada. Intenta otra vez.")
+    nuevo.replace(PROGRAMA)
+    if estaba:
+        abrir()
+        if not esperar(prendido, 15):
+            esperar(suelto, 5)
+            antes.replace(PROGRAMA)
+            abrir()
+            return False
+    antes.unlink()
+    return True
+
+
+def version(cual: str = "") -> str:
+    mio, de = quien(PROGRAMA)
+    if cual not in ("lena", "oficial"):
+        return f"Está puesto {'el que trae a Lena' if mio else 'el oficial'}, de la versión {'.'.join(map(str, de))}."
+    otro = CON_LENA if cual == "lena" else OFICIAL
+    if not otro.exists():
+        sys.exit("Todavía no está hecho: se construye con norbanner/construir.py." if cual == "lena" else "No tengo guardado el oficial. Se baja de su página, y al instalarlo queda en lugar del mío.")
+    if mio == (cual == "lena") and (not mio or PROGRAMA.read_bytes() == otro.read_bytes()):
+        return "Ya estaba puesto."
+    if cual == "lena" and not mio:
+        if de > (salio := quien(CON_LENA)[1]):
+            sys.exit(f"El oficial que tiene es más nuevo ({'.'.join(map(str, de))}) que el mío ({'.'.join(map(str, salio))}): hay que rehacer el mío primero.")
+        OFICIAL.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(PROGRAMA, OFICIAL)
+    if not cambiar_por(otro):
+        sys.exit("Ese no abrió, así que dejé el que había.")
+    return "Listo, quedó puesto el que me trae a mí." if cual == "lena" else "Listo, volvió el oficial."
+
+
 def main(orden: str, *datos: str) -> str:
-    hace = {"estado": estado, "ajustes": ajustes, "ajustar": ajustar, "colores": colores, "fondo": fondo, "quitar": quitar, "deshacer": deshacer, "abrir": abrir}
+    hace = {"estado": estado, "ajustes": ajustes, "ajustar": ajustar, "colores": colores, "fondo": fondo, "quitar": quitar, "deshacer": deshacer, "abrir": abrir, "version": version}
     if orden in hace:
         return hace[orden](*datos)
     if orden == "poner":

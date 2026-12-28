@@ -19,6 +19,7 @@ $formas = @{}  # la carátula se mide una vez por canción
 while ($null -ne [Console]::In.ReadLine()) {
     $r = @{ suena = $null }
     foreach ($s in $gestor.GetSessions()) {
+        if ($s.SourceAppUserModelId -eq 'Lena') { continue }  # la que anuncia ella ya la sabe
         try {
             if ("$($s.GetPlaybackInfo().PlaybackStatus)" -ne 'Playing') { continue }
             $p = Esperar $s.TryGetMediaPropertiesAsync() $datos

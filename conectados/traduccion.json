@@ -2,5 +2,8 @@
  "necesita": ["{programas}/LiveCaptionsTranslator/LiveCaptionsTranslator.exe", "%SystemRoot%/System32/LiveCaptions.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/traducir.py"],
  "segundos": 30, "internet": true, "ajeno": false, "privado": true, "libres": ["*"],
  "consejo": "Lo que se oye se escribe en el PC, pero el texto va al Traductor de Google: si es una consulta o algo de un paciente, no lo pongas. Para un video que ya está en el PC salen mejor unos subtítulos con Películas.",
+ "frases": [
+  {"oye": "(?:pon|ponme|prende|activa|abre) (?:la )?traduccion(?: en vivo| simultanea)?|traduce(?:me)? (?:lo que (?:suena|esta sonando|dicen|estan diciendo)|en vivo)", "accion": "poner"},
+  {"oye": "(?:quita|cierra|apaga|para) (?:la )?traduccion(?: en vivo| simultanea)?|(?:deja|para) de traducir", "accion": "quitar"}],
  "acciones": {"poner": {"dice": "La pone", "orden": ["poner", "{idioma}"], "datos": {"idioma": {"tipo": "opcion", "entre": ["es-ES", "en-US", "pt-BR", "fr-FR", "ja-JP"], "si_falta": "es-ES", "dice": "Al que se traduce"}}},
   "quitar": {"dice": "La quita", "orden": ["quitar"]}}}

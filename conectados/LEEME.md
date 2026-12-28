@@ -51,7 +51,7 @@ Los que no tienen instalador se descomprimen en `%USERPROFILE%\.lena\programas\<
 | [agent-browser](https://github.com/vercel-labs/agent-browser), con [Zen](https://zen-browser.app) | Usar páginas en un navegador aparte, sin ventana | Apache 2.0, MPL 2 |
 | [agent-desktop](https://github.com/vercel-labs/agent-desktop) | Manejar un programa abierto sin traerlo al frente | Apache 2.0 |
 | [ActivityWatch](https://github.com/ActivityWatch/activitywatch) | Saber en qué se te va el tiempo | MPL 2 |
-| [Norbanner](https://github.com/NobodyNot543/Norbanner) | La barra, el menú y el escritorio que reemplazan a los de Windows | MIT |
+| [Norbanner](https://github.com/NobodyNot543/Norbanner) | La barra, el menú y el escritorio que reemplazan a los de Windows. En [`norbanner/`](../norbanner/LEEME.md) está la versión con Lena adentro | MIT |
 | [KDE Connect](https://kdeconnect.kde.org) | Hacer sonar el celular y pasarle archivos | GPL |
 | [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), como [VST](https://github.com/Rygtx/DeepFilterNet-VST), y [VB-CABLE](https://vb-audio.com/Cable/) | Quitar el ruido del micrófono en las demás apps | MIT o Apache 2.0, AGPL 3; VB-CABLE es gratis, pero cerrado |
 
@@ -61,4 +61,4 @@ Los que no tienen instalador se descomprimen en `%USERPROFILE%\.lena\programas\<
 
 ## Agregar uno
 
-Copia un `.json` parecido en `%USERPROFILE%\.lena\conectados` y cámbialo. No hace falta reiniciar a Lena. Cada campo está explicado al comienzo de [`conectores.py`](../conectores.py).
+Copia un `.json` parecido en `%USERPROFILE%\.lena\conectados` y cámbialo. No hace falta reiniciar a Lena. Con `frases` le enseñas órdenes que hace al instante, sin pasar por Claude. Cada campo está explicado al comienzo de [`conectores.py`](../conectores.py).

@@ -27,6 +27,7 @@ import apuntes
 import atajos
 import avisos
 import bajadas
+import barra
 import bordes
 import cancion
 import canciones
@@ -144,6 +145,7 @@ class Asistente:
         self._otra_lista = 0.0  # cuándo volver a intentar leer sus contactos de WhatsApp
         self.ventanas: set[WebSocket] = set()
         self.a_ventana = lambda orden: None  # la ventana de escritorio lo reemplaza
+        self.barra = barra.Barra(self._al_pedir_en_la_barra)  # su botón en Norbanner; la abre la ventana de escritorio
         self.ocupada = self.hablando = self.conectando = False
         self.pedidos: asyncio.Queue = asyncio.Queue()
         self.ciclo = asyncio.new_event_loop()  # hasta que empiece a trabajar
@@ -559,6 +561,7 @@ class Asistente:
     async def avisar(self, aviso: avisos.Aviso, en_voz: bool) -> None:
         visto = idiomas.sin_marcas(aviso.texto)
         await self.enviar({"tipo": "aviso", "texto": visto, "detalle": aviso.detalle, "en_voz": en_voz})
+        self.barra.contar(visto)
         self.charla.hecho = [*self.charla.hecho[-4:], aviso.contexto]
         if not en_voz:
             self.a_ventana("aviso:" + visto)
@@ -772,7 +775,7 @@ class Asistente:
                     self._otra_lista = time.monotonic() + 3600
                 if time.monotonic() > self._otra_vuelta and not (await asyncio.to_thread(self._situacion))["inmerso"]:
                     self._otra_vuelta = time.monotonic() + 300
-                    threading.Thread(target=conectores.a_su_hora, name="a su hora", daemon=True).start()
+                    threading.Thread(target=conectores.a_su_hora, kwargs={"sin_tocar": escritorio.sin_tocar()}, name="a su hora", daemon=True).start()
                     threading.Thread(target=self._comparar_lo_nuevo, name="por significado", daemon=True).start()
                 if self.cargando and not self.ajustes["reacciona"]:  # lo apagó mientras bajaba algo
                     self.cargando = False
@@ -1477,6 +1480,35 @@ class Asistente:
             self.atencion.soltar()
         await self.estado()
 
+    # ---------- Desde la barra ----------
+
+    def _al_pedir_en_la_barra(self, que: str, texto: str) -> None:
+        if not self.ciclo.is_closed():
+            asyncio.run_coroutine_threadsafe(self.desde_la_barra(que, texto), self.ciclo)
+
+    async def desde_la_barra(self, que: str, texto: str = "") -> None:
+        if que == "texto":
+            await self.pedir(texto[:20_000])
+        elif que == "tocar" and self.charla.permisos:
+            self.a_ventana("traer")
+        elif que == "tocar" and (self.ocupada or self.hablando or self.voz.faltan):
+            await self.interrumpir()
+            await self.estado()
+        elif que == "tocar":  # como si dijera su nombre
+            if not self.ajustes["microfono"]:
+                await self.cambiar_ajustes({"microfono": True})
+            self.atencion.atender()
+            await self.enviar({"tipo": "llamada"})
+            await self.estado()
+        elif que == "microfono":
+            await self.cambiar_ajustes({"microfono": not self.ajustes["microfono"]})
+        elif que == "musica":
+            with contextlib.suppress(herramientas.Rechazada):
+                await asyncio.to_thread(NUCLEAR.mostrar)
+        elif que in ("escribir", "ajustes", "dia"):
+            self.a_ventana("traer")
+            await (self.ver_dia(date.today(), abrir=True) if que == "dia" else self.enviar({"tipo": "abrir", "cual": que}))
+
     # ---------- Desde la interfaz ----------
 
     async def recibir(self, m: dict) -> None:
@@ -1535,6 +1567,8 @@ class Asistente:
             await self.cambiar_dia(m)
         elif tipo == "ventana":
             self.a_ventana(m.get("orden"))
+        elif tipo == "luce":
+            self.barra.decir(str(m.get("estado")))
 
     async def cargar_voces(self, clave: str = "") -> bool:
         """Con una clave nueva la comprueba y la guarda; sin ella usa la guardada."""

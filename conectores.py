@@ -13,7 +13,14 @@ Cada uno es un archivo en `~/.lena/conectados/`: se agrega o se quita sin tocar 
 En el comando, {aqui} es su carpeta (`conectados/<nombre>`), {programas} es `~/.lena/programas`, {lena} la del programa de Lena y {python} el suyo. Con `suelto` se abre y no se le espera.
 `necesita` son archivos que deben existir para que aparezca.
 Uno que trabaje mucho rato por detrás puede dejar un recado al terminar, y Lena lo cuenta: `~/.lena/recados/<nombre>.json`, con `texto`, `contexto` y `archivo`.
-`cada` es algo que se hace solo cada tantas horas, como una copia: {"horas": 24, "accion": "hacer"}. `al_abrir` es una acción para cuando Lena se abre.
+`cada` es algo que se hace solo cada tantas horas, como una copia: {"horas": 24, "accion": "hacer"}; con "quieto": 5, solo si lleva cinco minutos sin tocar el PC. `al_abrir` es una acción para cuando Lena se abre.
+`frases` son las órdenes que se hacen al instante, sin gastar el plan de Claude, porque no hay nada que pensar:
+
+    "frases": [{"oye": "(?:abre|muestra) (?:el )?(?P<cual>tablero|menu)", "accion": "panel", "datos": {"como": "abrir"}}]
+
+`oye` tiene que ser la frase entera, en minúsculas y sin tildes ni signos, y lo que nombre entre paréntesis llena ese dato. `cambia` traduce lo dicho a lo
+que recibe el programa, `por` multiplica un número (minutos a segundos), y con `abierto` solo vale si ese programa está corriendo. Si la acción no se nota
+sola, su `queda` se ve un momento en pantalla. Cuando algo falla, lo resuelve Claude.
 Lo que no esté en `libres` pide permiso: que el programa diga que algo es inofensivo no basta, eso se revisa al agregarlo.
 Aun siendo libre, una acción puede preguntar: `pulsa` nombra el dato con lo que dice el botón que va a oprimir (el de pagar o borrar se pregunta), y `lo_dijo`
 los datos que, después de leer algo ajeno, tienen que venir de esa persona. En los «mcp», `pregunta_con` son palabras que siempre se preguntan, como «overwrite».
@@ -32,6 +39,8 @@ import threading
 import time
 from pathlib import Path
 
+import psutil
+
 import vuelta
 from comun import CASA, DATOS, LINUX, Imagen, Rechazada, correr, escribir_json, leer_json, normalizar
 
@@ -43,6 +52,8 @@ ABRIR, USAR = 40, 120  # cuánto se le espera
 LARGO = 20_000
 COPIA = 300_000_000  # más grande que esto no se copia antes de que un programa lo toque
 TIPOS = ("texto", "numero", "si_o_no", "opcion", "archivo", "carpeta", "ruta", "destino", "archivos")  # «ruta»: archivo o carpeta
+NUMEROS = {n: k for k, n in enumerate("cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho "
+                                      "diecinueve veinte".split())} | {"un": 1, "una": 1, "veinticinco": 25, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60}
 _NOMBRE = re.compile(r"[a-z0-9][a-z0-9_-]{0,40}")
 
 
@@ -67,6 +78,63 @@ def lista() -> dict[str, dict]:
 def resumen() -> str:
     """Una línea por programa, para que sepa cuáles tiene."""
     return "\n".join(f"- {clave}: {d.get('para') or d['nombre']}" for clave, d in lista().items())
+
+
+_frases: tuple[tuple, list] = ((), [])
+
+
+def _las_frases() -> list[tuple[re.Pattern, str, dict]]:
+    """De los archivos, y solo si cambiaron: se consultan con cada cosa que oye."""
+    global _frases
+    try:
+        huella = tuple((x.name, x.stat().st_mtime_ns) for x in os.scandir(CARPETA) if x.name.endswith(".json"))
+    except OSError:
+        return []
+    if huella != _frases[0]:
+        hay = []
+        for clave, d in lista().items():
+            for f in d.get("frases", ()):
+                try:
+                    hay.append((re.compile(f["oye"]), clave, f))
+                except (re.error, KeyError, TypeError) as e:
+                    logging.warning("No sirve una frase de %s: %s", clave, e)
+        _frases = huella, hay
+    return _frases[1]
+
+
+def _corriendo(exe: str) -> bool:
+    return any((p.info["name"] or "").lower() == exe.lower() for p in psutil.process_iter(["name"]))
+
+
+def _numero(texto: str) -> int | None:
+    return int(texto) if texto.isdigit() else NUMEROS.get(texto)
+
+
+def frase(texto: str) -> tuple[str, dict] | None:
+    """La orden, si lo que dijo es una de las frases de algún programa. Llega sin tildes ni signos."""
+    for patron, clave, f in _las_frases():
+        if not (m := patron.fullmatch(texto)) or f.get("abierto") and not _corriendo(f["abierto"]):
+            continue
+        datos = dict(f.get("datos", {}))
+        for nombre, dicho in m.groupdict().items():
+            if dicho is None:
+                continue
+            valor = f.get("cambia", {}).get(dicho, dicho)
+            if nombre in f.get("por", {}) or nombre in f.get("numeros", ()):
+                if (n := _numero(valor)) is None:
+                    return None
+                valor = n * f.get("por", {}).get(nombre, 1)
+            datos[nombre] = valor
+        return "usar_programa", {"programa": clave, "accion": f["accion"], "datos": json.dumps(datos, ensure_ascii=False)}
+    return None
+
+
+def queda(programa: str, accion: str) -> str:
+    """Lo que se ve en pantalla al hacerlo, si no se nota solo."""
+    try:
+        return str(_cual(programa)[1]["acciones"][accion].get("queda", ""))
+    except (Rechazada, KeyError):
+        return ""
 
 
 def _cual(programa: str) -> tuple[str, dict]:
@@ -125,8 +193,8 @@ _abrio: set[str] = set()
 _haciendo = threading.Lock()
 
 
-def a_su_hora(ahora: float | None = None) -> None:
-    """Cumple `al_abrir` una vez y `cada` cuando le toca. Si una falla, se prueba más tarde."""
+def a_su_hora(ahora: float | None = None, sin_tocar: float = 0) -> None:
+    """Cumple `al_abrir` una vez y `cada` cuando le toca. Si una falla, se prueba más tarde. `sin_tocar`: segundos que lleva quieto el PC."""
     if not _haciendo.acquire(blocking=False):  # todavía va con la anterior
         return
     try:
@@ -135,7 +203,7 @@ def a_su_hora(ahora: float | None = None) -> None:
             if d.get("al_abrir") and clave not in _abrio:
                 _abrio.add(clave)
                 _solo(clave, d, d["al_abrir"])
-            if (c := d.get("cada")) and ahora >= horarios.get(clave, 0):
+            if (c := d.get("cada")) and ahora >= horarios.get(clave, 0) and sin_tocar >= 60 * c.get("quieto", 0):
                 horarios[clave] = ahora + 3600 * (c["horas"] if _solo(clave, d, c["accion"]) else min(c["horas"], 1))
                 escribir_json(HORARIOS, horarios)
     finally:

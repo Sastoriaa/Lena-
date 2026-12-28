@@ -15,6 +15,7 @@ import psutil
 
 import pruebas.test_asistente as base  # deja todos los datos en una carpeta aparte
 import apuntes
+import atajos
 import cerebro
 import charlas
 import conectores
@@ -39,6 +40,17 @@ class Solos(unittest.TestCase):
                 self.assertEqual(len(hechas), 2)
                 conectores.a_su_hora(1000 + 25 * 3600)
                 self.assertEqual(hechas[2:], [("copia", "a")])
+
+    def test_lo_pesado_espera_a_que_no_use_el_pc(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            (t / "indice.json").write_text(json.dumps({"nombre": "I", "tipo": "ordenes", "comando": ["x"], "libres": ["*"], "acciones": {"a": {"orden": []}},
+                                                       "cada": {"horas": 3, "accion": "a", "quieto": 5}}), encoding="utf-8")
+            hechas = []
+            with mock.patch.object(conectores, "CARPETA", t), mock.patch.object(conectores, "HORARIOS", t / "h.json"), mock.patch.object(conectores, "_con_ordenes", lambda *a: hechas.append(a[2])):
+                for ahora, quieto, van in ((1000, 20, 0), (1300, 301, 1), (1600, 600, 1), (1300 + 3 * 3600, 299, 1), (1400 + 3 * 3600, 301, 2)):
+                    conectores.a_su_hora(ahora, quieto)
+                    self.assertEqual(len(hechas), van, (ahora, quieto))
 
     def test_los_recados_se_cuentan_una_vez_y_solo_de_los_conectados(self):
         with tempfile.TemporaryDirectory() as t:
@@ -424,6 +436,63 @@ class SinTrabas(unittest.TestCase):
             h._apps_de -= 60
             h.abrir_aplicacion("obsidian")
         self.assertEqual((hay.call_count, abre.call_args.args[0]), (2, "o"))
+
+
+
+class Frases(unittest.TestCase):
+    """Las órdenes que se hacen sin pensar, con los archivos de verdad."""
+
+    def setUp(self):
+        self.corre = set()
+        for parche in (mock.patch.object(conectores, "CARPETA", Path("conectados")), mock.patch.object(conectores, "lista", self.todas), mock.patch.object(conectores, "_frases", ((), [])),
+                       mock.patch.object(conectores, "_corriendo", lambda exe: exe in self.corre)):
+            parche.start()
+            self.addCleanup(parche.stop)
+
+    def todas(self):  # también los que no estén instalados
+        return {f.stem: json.loads(f.read_text(encoding="utf-8")) for f in Path("conectados").glob("*.json")}
+
+    def oye(self, texto):
+        que, datos = atajos.buscar(texto) or ("", {})
+        return (datos["programa"], datos["accion"], json.loads(datos["datos"])) if que == "usar_programa" else None
+
+    def test_se_hacen_de_una(self):
+        self.corre = {"mpv.exe", "obs64.exe"}
+        for texto, espera in {
+            "Abre el tablero.": ("norbanner", "panel", {"cual": "tablero", "como": "abrir"}),
+            "Muéstrame mis avisos": ("norbanner", "panel", {"cual": "notificaciones", "como": "abrir"}),
+            "Pon la barra a la derecha, por favor": ("norbanner", "ajustar", {"clave": "bar.side", "valor": "right"}),
+            "Ponle el neón morado": ("norbanner", "ajustar", {"clave": "appearance.neonColor", "valor": "morado"}),
+            "Modo oscuro": ("norbanner", "modo", {"cual": "oscuro"}),
+            "Pasa al escritorio tres": ("norbanner", "ir", {"numero": 3}),
+            "Usa tu Norbanner": ("norbanner", "version", {"cual": "lena"}),
+            "Pausa la película": ("peliculas", "pausar", {}),
+            "Adelanta dos minutos": ("peliculas", "adelantar", {"segundos": 120}),
+            "Devuelve la serie treinta segundos": ("peliculas", "adelantar", {"segundos": -30}),
+            "Siguiente capítulo": ("peliculas", "siguiente", {}),
+            "Graba la pantalla": ("obs", "grabar", {}),
+            "¿Dónde está mi celular?": ("celular", "sonar", {}),
+            "Prende el micrófono limpio": ("microfono", "prender", {}),
+            "Traduce lo que suena": ("traduccion", "poner", {}),
+            "Muéstrame el nervio ciático en el atlas": ("atlas", "ver", {"estructura": "nervio ciatico"}),
+            "Haz una copia de seguridad": ("copias", "hacer", {})}.items():
+            self.assertEqual(self.oye(texto), espera, texto)
+
+    def test_sin_el_programa_abierto_o_si_no_es_eso_no(self):
+        for texto in ("Siguiente capítulo", "Adelanta dos minutos", "Para la grabación", "Pon control", "Pon Azul de J Balvin", "Modo estudio", "Abre el tablero de Trello",
+                      "Quita el reloj de la cocina", "¿Dónde está mi celular nuevo?", "Pasa al escritorio de mi mamá"):
+            self.assertIsNone(self.oye(texto), texto)
+
+    def test_cada_frase_sirve_para_su_accion(self):
+        for clave, d in self.todas().items():
+            for f in d.get("frases", ()):
+                pide = d["acciones"][f["accion"]].get("datos", {})
+                da = {*f.get("datos", {}), *re.compile(f["oye"]).groupindex}
+                self.assertLessEqual(da, set(pide), (clave, f["accion"]))
+                self.assertLessEqual({k for k, x in pide.items() if not x.get("opcional") and "si_falta" not in x}, da, (clave, f["accion"]))
+                for k, v in f.get("datos", {}).items():
+                    conectores._valor(k, pide[k], v)
+                self.assertIn(True, (f["accion"] in d["libres"], "*" in d["libres"]), "de una solo va lo que no pregunta")
 
 
 if __name__ == "__main__":

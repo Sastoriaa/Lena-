@@ -2,9 +2,11 @@
  "comando": ["{python}", "-X", "utf8", "{aqui}/copias.py"], "segundos": 1500, "internet": false, "ajeno": false, "privado": true, "libres": ["*"], "leen": ["estado", "versiones"],
  "cada": {"horas": 24, "accion": "hacer"},
  "consejo": "Se hace sola una vez al día cuando ya tiene contraseña. La contraseña solo la escribe él en la ventana de preparar: nunca se la pidas ni la repitas. Recuperar deja todo en una carpeta nueva.",
+ "frases": [
+  {"oye": "(?:haz|has|hazme|guarda) (?:una |la )?copia de seguridad(?: ya)?", "accion": "hacer"}],
  "acciones": {
   "estado": {"dice": "Cuándo fue la última y cuánto ocupan", "orden": ["estado"]},
-  "hacer": {"dice": "Hace una ya mismo", "orden": ["hacer"]},
+  "hacer": {"dice": "Hace una ya mismo", "queda": "Copia guardada.", "orden": ["hacer"]},
   "versiones": {"dice": "Las fechas que hay", "orden": ["versiones"]},
   "recuperar": {"dice": "Saca una copia a una carpeta nueva", "orden": ["recuperar", ["{fecha}"]], "datos": {"fecha": {"opcional": true, "dice": "Como 2026-12-28; si no, la última"}}},
   "preparar": {"dice": "Abre la ventana donde él pone la contraseña, la primera vez", "orden": ["preparar"], "suelto": true, "queda": "Se abrió una ventana para que escriba la contraseña."}}}
