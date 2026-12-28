@@ -24,9 +24,10 @@ import pronuncia
 import quien
 import tono
 import vocabulario
-from comun import Rechazada, normalizar
+from comun import DATOS, Rechazada, leer_json, normalizar
 from escucha import Escucha
 
+LIMPIO = DATOS / "microfono-limpio.json"  # lo deja `conectados/microfono`
 MUESTRAS = 16_000
 BLOQUE = 4096            # 0,256 s
 SILENCIO = 4             # bloques callados que cierran una frase
@@ -167,6 +168,15 @@ def pide_algo(orden: str | None) -> bool:
         return False
     primera = normalizar(re.match(r"\W*(\w*)", orden)[1])
     return primera in ORDENES or set(re.findall(r"\w+", normalizar(orden))) <= CALLAR or atajos.buscar(orden) is not None or canciones.puede_ser(orden)
+
+
+def el_de_verdad(sd) -> int | None:
+    """Cuál abrir cuando las demás apps usan el micrófono sin ruido: con ese filtro se le entiende peor. None es el de Windows."""
+    d = leer_json(LIMPIO, {"encendido": False, "microfono": ""})
+    if not d["encendido"] or not d["microfono"]:
+        return None
+    # En la primera lista, la que usa ella, los nombres vienen cortados.
+    return next((i for i, x in enumerate(sd.query_devices()) if x["max_input_channels"] and x["name"] and d["microfono"].startswith(x["name"])), None)
 
 
 class Atencion:
@@ -376,7 +386,7 @@ class Oido:
         while True:
             self.activo.wait()
             try:
-                with sd.InputStream(samplerate=MUESTRAS, channels=1, dtype="float32",
+                with sd.InputStream(device=el_de_verdad(sd), samplerate=MUESTRAS, channels=1, dtype="float32",
                                     blocksize=BLOQUE, callback=self._recibir):
                     if avisado:
                         logging.info("Micrófono: ya lo encontré")

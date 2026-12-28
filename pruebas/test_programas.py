@@ -1,15 +1,19 @@
-"""Pruebas de los guiones propios de `conectados/`: el diario de entrenos, la actividad, las películas y el celular. Todo de mentira."""
+"""Pruebas de los guiones propios de `conectados/`: el diario de entrenos, la actividad, las películas, el celular y el micrófono. Todo de mentira."""
 
 import importlib.util
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 import pruebas.test_asistente  # noqa: F401  (deja los datos en una carpeta aparte)
+import oido
 
 CONECTADOS = Path(__file__).resolve().parent.parent / "conectados"
 
@@ -117,6 +121,63 @@ class Celular(unittest.TestCase):
             self.assertEqual(ordenes[-1], ["--device", "abc", "--send-sms", "hola", "--destination", "300"])
         d = json.loads((CONECTADOS / "celular.json").read_text(encoding="utf-8"))
         self.assertNotIn("sms", d["libres"])  # cuesta plata y le llega a otra persona: pregunta
+
+
+@unittest.skipIf(sys.platform != "win32", "es de Windows")
+class MicrofonoLimpio(unittest.TestCase):
+    def setUp(self):
+        self.m = guion("microfono/limpio.py")
+
+    def pasar(self, cada: int, trozos: int = 3000):
+        """Un micrófono y un cable con relojes distintos: el cable pide uno de más o de menos cada tanto."""
+        paso, voz, salio = self.m.Paso(lambda x: x.copy()), np.sin(np.arange(480 * trozos) * .05).astype(np.float32), []
+        for i in range(trozos):
+            paso.entra(voz[i * 480:(i + 1) * 480, None])
+            for _ in range(0 if cada < 0 and i % -cada == 0 else 2 if cada > 0 and i % cada == 0 else 1):
+                hueco = np.empty((480, 2), np.float32)
+                paso.sale(hueco, 480)
+                salio.append(hueco[:, 0].copy())
+        return paso, np.concatenate(salio)
+
+    def test_relojes_distintos_no_cortan_la_voz(self):
+        for cada in (700, -700):  # mucho más de lo que se corren dos aparatos de verdad
+            with self.subTest(cada):
+                paso, salio = self.pasar(cada)
+                self.assertEqual(paso.cortes, 0)
+                self.assertLess(np.abs(np.diff(salio[480 * 20:])).max(), .06)  # sin saltos
+                self.assertLess(len(paso.cola), self.m.COLCHON * 4)  # ni se va atrasando
+
+    def test_si_falta_voz_calla_y_sigue(self):
+        paso, _ = self.pasar(0, 20)
+        hueco = np.ones((480, 2), np.float32)
+        for _ in range(5):
+            paso.sale(hueco, 480)
+        self.assertEqual((paso.cortes, np.abs(hueco).max()), (1, 0))
+        for _ in range(5):
+            paso.entra(np.ones((480, 1), np.float32))
+        paso.sale(hueco, 480)
+        self.assertEqual(hueco.min(), 1)
+
+    def test_apagar_solo_devuelve_lo_que_el_puso(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.m.AJUSTES = Path(t) / "a.json"
+            self.m.guardar(encendido=True, microfono="Mic A")
+            hay = {"Mic A": "a", "Mic B": "b", self.m.SALIDA: "v"}
+            for usa, pone in (("v", ["a"]), ("b", [])):  # si ya escogió otro, se queda ese
+                puestos = []
+                with mock.patch.multiple(self.m, microfonos=lambda: hay, predeterminado=lambda: usa, poner=puestos.append, _acceso=lambda: Path(t) / "no.lnk"):
+                    self.m.apagar()
+                self.assertEqual(puestos, pone)
+            self.assertFalse(self.m.ajustes()["encendido"])
+
+    def test_ella_oye_el_de_verdad(self):
+        sd = mock.Mock(query_devices=lambda: [{"name": n, "max_input_channels": c} for n, c in (
+            ("Asignador de sonido", 2), ("CABLE Output (VB-Audio Virtual ", 2), ("Micrófono (TONOR TD510 Dynamic ", 2))])
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(oido, "LIMPIO", Path(t) / "a.json"):
+            self.assertIsNone(oido.el_de_verdad(sd))
+            for encendido, cual in ((True, 2), (False, None)):
+                oido.LIMPIO.write_text(json.dumps({"encendido": encendido, "microfono": "Micrófono (TONOR TD510 Dynamic Mic)"}), encoding="utf-8")
+                self.assertEqual(oido.el_de_verdad(sd), cual)
 
 
 if __name__ == "__main__":

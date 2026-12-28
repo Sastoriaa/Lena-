@@ -52,8 +52,11 @@ Los que no tienen instalador se descomprimen en `%USERPROFILE%\.lena\programas\<
 | [agent-desktop](https://github.com/vercel-labs/agent-desktop) | Manejar un programa abierto sin traerlo al frente | Apache 2.0 |
 | [ActivityWatch](https://github.com/ActivityWatch/activitywatch) | Saber en qué se te va el tiempo | MPL 2 |
 | [KDE Connect](https://kdeconnect.kde.org) | Hacer sonar el celular y pasarle archivos | GPL |
+| [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet), como [VST](https://github.com/Rygtx/DeepFilterNet-VST), y [VB-CABLE](https://vb-audio.com/Cable/) | Quitar el ruido del micrófono en las demás apps | MIT o Apache 2.0, AGPL 3; VB-CABLE es gratis, pero cerrado |
 
 `entrenos` es un diario propio y no necesita nada.
+
+`microfono` necesita `DeepFilterNet.dll` (la VST2) en `~/.lena/programas/DeepFilterNet` y VB-CABLE instalado, que al instalarse se pone como salida de sonido: hay que volver a escoger los parlantes. Después, «prende el micrófono limpio».
 
 ## Agregar uno
 
