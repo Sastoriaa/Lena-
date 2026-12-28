@@ -109,14 +109,14 @@ También acepta servidores MCP, con `"tipo": "mcp"`. Lo que no esté en `libres`
 ## Cómo funciona
 
 ```mermaid
-flowchart LR
-  M([Micrófono]) --> V[Detecta voz] --> Q[¿Quién habla?<br/>WeSpeaker] --> O[Oído<br/>Cohere Transcribe]
-  O --> A{¿Orden simple?}
-  A -- sí --> H[Herramientas del PC]
-  A -- no --> C[Claude<br/>Agent SDK]
-  C --> P{Permisos} --> H
-  P --> X[Programas conectados]
-  C --> S[Voz<br/>Supertonic] --> L([Personaje<br/>three.js])
+flowchart TB
+  M([Tu voz]) --> Q["¿Quién habla?<br/>WeSpeaker"] --> O["Qué dijo<br/>Cohere Transcribe"] --> A{"¿Orden<br/>simple?"}
+  A -- no --> C["Pensar<br/>Claude Agent SDK"]
+  A -- sí --> H["Hacerlo en el PC"]
+  C --> S["Contestar<br/>Supertonic"] --> L(["Personaje<br/>three.js"])
+  C --> P{"Permisos"}
+  P --> H
+  P --> X["Programas<br/>conectados"]
 ```
 
 - **Es rápida.** Empieza a entenderte antes de que termine el silencio, y las órdenes simples no pasan por Claude.
