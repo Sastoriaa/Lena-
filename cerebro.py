@@ -446,6 +446,14 @@ class Conversacion:
 
     # ---------- Claude ----------
 
+    @staticmethod
+    def _en_archivo(texto: str) -> Path:
+        """Windows no abre un programa con más de 32.767 letras en su orden, y las instrucciones crecen con cada programa conectado."""
+        archivo = h.DATOS / "instrucciones.txt"
+        archivo.parent.mkdir(parents=True, exist_ok=True)
+        archivo.write_text(texto, encoding="utf-8")
+        return archivo
+
     def _opciones(self) -> sdk.ClaudeAgentOptions:
         def crear(d: dict):
             @sdk.tool(d["name"], d["description"], d["input_schema"])
@@ -458,7 +466,7 @@ class Conversacion:
             return manejar
 
         return sdk.ClaudeAgentOptions(
-            system_prompt=instrucciones(self.nombre, self.idioma),
+            system_prompt={"type": "file", "path": str(self._en_archivo(instrucciones(self.nombre, self.idioma)))},
             tools=["WebSearch", "ToolSearch"],  # de las herramientas de Claude Code, solo estas
             mcp_servers={"pc": {**sdk.create_sdk_mcp_server("pc", tools=[crear(d) for d in h.DEFINICIONES]),
                                 "alwaysLoad": True}},

@@ -472,6 +472,14 @@ const recibir = {
     globo(texto);
     if (s?.ajustes.microfono) campana(); else if ($("escribir").hidden) $("abrir-texto").click();
   },
+  // Va explicando algo y paró a pensar: se le muestra que lo sigue, sin contestarle.
+  escuchando({ texto, espera }) {
+    atentaHasta = performance.now() + (espera + 1) * 1000;
+    clearTimeout(relojAtenta);
+    relojAtenta = setTimeout(actualizar, (espera + 1) * 1000 + 50);
+    globo(`…${texto.replace(/^\S*\s/, "")}…`, "aparte");
+    actualizar();
+  },
   llamada() { personaje?.saludar(); $("globo").hidden = true; campana(); },
   texto({ texto }) {
     if (!respuesta && !texto.trim()) return;

@@ -3,6 +3,7 @@
 import json
 import re
 import threading
+import time
 from datetime import date
 from pathlib import Path
 
@@ -14,6 +15,8 @@ VACIO = {"activa": "", "historias": []}
 TIPOS = ("personaje", "lugar", "trama", "idea", "regla del mundo", "pendiente")
 MAX_NOTA, FINAL = 1500, 2500  # letras: lo más que guarda de cada cosa, y cuánto del final del texto lee para saber en qué va
 _candado = threading.Lock()
+CERCA = 20 * 60  # segundos desde que se usó el cuaderno, y siguen con eso
+_usado = -CERCA
 
 COMO = ("Cómo trabajas con quien escribe: es su historia y su voz, no la tuya. Si te dice una frase o un párrafo para mejorarlo, di primero en pocas palabras "
         "qué es lo que no funciona (ritmo, repetición, algo explicado que se podría mostrar, un diálogo que nadie diría), y dale una o dos versiones completas, "
@@ -22,6 +25,11 @@ COMO = ("Cómo trabajas con quien escribe: es su historia y su voz, no la tuya. 
         "distingan de verdad, que salgan de lo que ya hay en el cuaderno y tengan consecuencias para algún personaje; nada de lo primero que se le ocurriría "
         "a cualquiera. Propón tú también cuando veas un hueco, una contradicción con lo anotado o un personaje olvidado. Opina con franqueza: si algo no "
         "convence, dilo y di por qué. Lo que decida sobre un personaje, un lugar o la trama, anótalo con «anotar» sin anunciarlo; lo que solo propusiste tú, no.")
+
+
+def en_eso() -> bool:
+    """Si están con una historia: ahí piensa en voz alta, y hay que darle tiempo."""
+    return time.monotonic() - _usado < CERCA
 
 
 def _leer() -> dict:
@@ -35,7 +43,8 @@ def _activa(d: dict, titulo: str = "") -> dict:
     if not h:
         hay = ", ".join(h["titulo"] for h in d["historias"])
         raise Rechazada(f"No hay una historia con ese nombre. Hay: {hay}." if hay else "Todavía no hay ninguna historia. Pregúntale cómo se llama y usa «empezar».")
-    d["activa"] = h["titulo"]
+    global _usado
+    d["activa"], _usado = h["titulo"], time.monotonic()
     return h
 
 
@@ -80,6 +89,7 @@ def historia(accion: str, titulo: str, tipo: str, nombre: str, texto: str, carpe
             d["historias"].append(h)
             d["activa"] = titulo
             escribir_json(ARCHIVO, d)
+            _activa(d)
             return f"Listo el cuaderno de «{titulo}». El texto quedará en {h['archivo']}; si ya lo tiene empezado en un archivo, usa «enlazar».\n\n{COMO}"
         h = _activa(d, titulo)
         if accion == "ver":

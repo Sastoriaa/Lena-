@@ -13,13 +13,13 @@ from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")  # antes de cargar numpy: por cada núcleo aparta memoria que aquí no usa
 
-from PySide6.QtCore import QLockFile, QMimeData, QObject, QPoint, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QLockFile, QMimeData, QObject, QPoint, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QIcon, QImage
 from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
-from comun import frente  # primero: elige la carpeta de este sistema
+from comun import LINUX, frente  # primero: elige la carpeta de este sistema
 import asiento
 import bordes
 import conectores
@@ -78,6 +78,7 @@ class Ventana(QWebEngineView):
         pantalla = QApplication.primaryScreen().availableGeometry()
         alto = min(ALTO, pantalla.height())
         self.setGeometry(pantalla.right() - ANCHO - 16, pantalla.bottom() - alto + 1, ANCHO, alto)
+        self.area = pantalla  # lo que dejan libre las barras
         self.cuerpo = cuerpo.Cuerpo(self)
         self.casa = self.pos()  # a donde vuelve si se queda sin ventana en que sentarse
         self.asiento = 0.0  # a qué altura de esta ventana queda sentada; lo dice la página
@@ -112,6 +113,7 @@ class Ventana(QWebEngineView):
         self.tics = (self.tics + 1) % 12
         if not self.tics:  # unas dos veces por segundo
             self.mirar_lo_nuevo()
+            self.acomodar(self.libre_de_barras())
         antes, cursor = self.cuerpo.sitio().x(), self.cuerpo.cursor()
         if self.agarre is not None:
             if self.cuerpo.apretado():
@@ -230,7 +232,33 @@ class Ventana(QWebEngineView):
         if manda != self.al_frente[1]:
             self.page().runJavaScript(f"window.oculta && oculta({'true' if manda else 'false'})")
         self.al_frente = delante, manda
-        self.cuerpo.apartar(manda)
+        if not manda and bordes.panel(delante):  # abrió el menú: que no se lo tape
+            self.cuerpo.debajo_de(delante)
+        else:
+            self.cuerpo.apartar(manda)
+
+    def libre_de_barras(self) -> QRect:
+        if LINUX:
+            return self.screen().availableGeometry()
+        izquierda, arriba, derecha, abajo = (round(x) for x in bordes.util(self.cuerpo.yo, self.cuerpo.escala()))  # Qt a veces se queda con lo de antes
+        return QRect(izquierda, arriba, derecha - izquierda, abajo - arriba)
+
+    def acomodar(self, area: QRect) -> None:
+        """Otra barra reservó su espacio, o lo soltó: el sitio de ella se corre lo mismo."""
+        antes, self.area = self.area, area
+        if area == antes or self.agarre is not None:
+            return
+        x, y, ancho, alto = self.casa.x(), self.casa.y(), self.width(), self.height()
+        if not antes.contains(QPoint(x + ancho // 2, y + alto // 2)):  # está en otra pantalla
+            return
+        x += area.right() - antes.right() if x + ancho / 2 > antes.center().x() else area.left() - antes.left()
+        if abs(y + alto - 1 - antes.bottom()) <= 24:  # estaba parada en el borde de abajo
+            y += area.bottom() - antes.bottom()
+        casa = QPoint(x, y)
+        if casa != self.casa:
+            estaba, self.casa = self.cuerpo.sitio() == self.casa, casa
+            if estaba:
+                self.cuerpo.mover(casa)
 
     def mudarse(self, a_donde: str) -> None:
         if a_donde in ("esconderse", "aparecer"):
@@ -239,7 +267,7 @@ class Ventana(QWebEngineView):
                 self.al_frente = 0, False
                 self.colocar()
             return
-        pantalla = self.screen().availableGeometry()
+        pantalla = self.libre_de_barras()
         izquierda, derecha = pantalla.left() + 16, pantalla.right() - self.width() - 16
         en_la_izquierda = self.cuerpo.sitio().x() + self.width() / 2 < pantalla.center().x()
         x = {"ir_a_la_izquierda": izquierda, "ir_a_la_derecha": derecha}.get(a_donde, derecha if en_la_izquierda else izquierda)

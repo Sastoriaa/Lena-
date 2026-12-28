@@ -107,6 +107,10 @@ class Cuerpo:
         """Detrás de todo, o encima, sin moverla, redimensionarla ni activarla."""
         user32.SetWindowPos(self.yo, DETRAS if si else ENCIMA, 0, 0, 0, 0, 0x13)
 
+    def debajo_de(self, otra: int) -> None:
+        """Justo detrás de esa, y por encima de las demás."""
+        user32.SetWindowPos(self.yo, otra, 0, 0, 0, 0, 0x13)
+
     def atravesar(self, si: bool) -> None:
         estilo = user32.GetWindowLongPtrW(self.yo, GWL_EXSTYLE) | WS_EX_LAYERED
         user32.SetWindowLongPtrW(self.yo, GWL_EXSTYLE, estilo | WS_EX_TRANSPARENT if si else estilo & ~WS_EX_TRANSPARENT)

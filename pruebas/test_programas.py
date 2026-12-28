@@ -1,4 +1,4 @@
-"""Pruebas de los guiones propios de `conectados/`: el diario de entrenos, la actividad, las películas, el celular y el micrófono. Todo de mentira."""
+"""Pruebas de los guiones propios de `conectados/`: el diario de entrenos, la actividad, las películas, el celular, el micrófono y Norbanner. Todo de mentira."""
 
 import importlib.util
 import json
@@ -124,6 +124,79 @@ class Celular(unittest.TestCase):
 
 
 @unittest.skipIf(sys.platform != "win32", "es de Windows")
+class Norbanner(unittest.TestCase):
+    def setUp(self):
+        t = tempfile.TemporaryDirectory()
+        self.addCleanup(t.cleanup)
+        self.n, self.mando, self.abierto = guion("norbanner/norbanner.py"), [], True
+        self.n.ARCHIVO, self.n.ANTES = Path(t.name) / "shell.json", Path(t.name) / "antes/norbanner.json"
+        self.n.prendido, self.n.mandar = lambda: 1 if self.abierto else None, self.mando.append
+        self.n.ARCHIVO.write_text(json.dumps({"version": 4, "theme": {"mode": "dark", "source": "wallpaper", "sourceColor": "#9ccbfb"}, "bar": {"side": "left", "pins": ["a"]},
+                                              "desktop": {"widgets": [{"kind": "clock", "style": "stacked", "x": 0.03, "y": 0.01, "tilt": 5}]}}), encoding="utf-8")
+
+    def lee(self):
+        return json.loads(self.n.ARCHIVO.read_text(encoding="utf-8"))
+
+    def test_cambia_solo_lo_que_se_le_pide_y_lo_devuelve(self):
+        antes = self.lee()
+        self.n.main("ajustar", "bar.side", "Bottom")
+        self.n.main("ajustar", "appearance.neonFrame", "no")
+        self.n.main("colores", "#FF4D6D")
+        d = self.lee()
+        self.assertEqual((d["bar"], d["appearance"], d["theme"]["source"], d["theme"]["sourceColor"]), ({"side": "bottom", "pins": ["a"]}, {"neonFrame": False}, "custom", "#ff4d6d"))
+        self.assertEqual(self.mando, ["reload"] * 3)
+        d["bar"]["pins"] = ["a", "b"]  # él fijó otro programa después
+        self.n.ARCHIVO.write_text(json.dumps(d), encoding="utf-8")
+        for _ in range(3):
+            self.n.main("deshacer")
+        d = self.lee()
+        self.assertEqual((d["bar"]["side"], d["bar"]["pins"], d["theme"]), ("left", ["a", "b"], antes["theme"]))
+        with self.assertRaises(SystemExit):
+            self.n.main("deshacer")
+
+    def test_no_guarda_lo_que_no_existe(self):
+        antes = self.n.ARCHIVO.read_text(encoding="utf-8")
+        for clave, valor, dice in (("bar.side", "diagonal", "left, right"), ("bar.sid", "left", "bar.side"), ("border.thickness", "900", "de 2 a 60"), ("theme.sourceColor", "rojo", "#rrggbb"),
+                                   ("appearance.neonFrame", "quizás", "sí o no"), ("general.autoUpdate", "si", "No conozco")):
+            with self.assertRaises(SystemExit) as e:
+                self.n.main("ajustar", clave, valor)
+            self.assertIn(dice, str(e.exception))
+        self.assertEqual((self.n.ARCHIVO.read_text(encoding="utf-8"), self.mando), (antes, []))
+        self.n.ARCHIVO.write_text("{dañado", encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            self.n.main("modo", "claro")
+        self.assertEqual(self.n.ARCHIVO.read_text(encoding="utf-8"), "{dañado")
+
+    def test_widgets(self):
+        self.n.main("poner", "texto", "--lugar", "izquierda", "--texto", "Repasar sepsis\nLlamar al dentista")
+        self.n.main("poner", "reloj", "--estilo", "neon")
+        reloj, texto = self.lee()["desktop"]["widgets"]
+        self.assertEqual((reloj["style"], reloj["x"], reloj["tilt"], reloj["width"]), ("neon", 0.03, 5, 340))  # sigue donde él lo puso
+        self.assertEqual((texto["kind"], texto["x"], texto["height"]), ("text", .05, 92))
+        self.assertIn("quité", self.n.main("quitar", "texto"))
+        self.assertIn("No había", self.n.main("quitar", "mascota"))
+        self.assertEqual(len(self.lee()["desktop"]["widgets"]), 1)
+        for mal in (("poner", "texto"), ("poner", "reloj", "--estilo", "raro"), ("poner", "nevera")):
+            with self.assertRaises(SystemExit):
+                self.n.main(*mal)
+
+    def test_ordenes(self):
+        for orden, llega in ((("panel", "menu", "abrir"), "launcher open"), (("panel", "mezclador", "abrir"), "osd mixer"), (("cerrar",), "drawers close"), (("ir", "2"), "workspace 2"),
+                             (("editar", "si"), "desktop edit on"), (("editar", "no"), "desktop edit off"), (("fondo", "C:/a b.png"), f"wallpaper set {Path('C:/a b.png')}")):
+            self.n.main(*orden)
+            self.assertEqual(self.mando.pop(), llega)
+        self.abierto = False  # cerrado, los ajustes se guardan para cuando abra
+        self.n.main("modo", "claro")
+        self.assertEqual((self.lee()["theme"]["mode"], self.mando), ("light", []))
+        self.assertIn("bar.side", self.n.main("ajustes", "lado"))
+
+    def test_lo_que_dice_el_archivo_lo_entiende_el_guion(self):
+        d = json.loads((CONECTADOS / "norbanner.json").read_text(encoding="utf-8"))["acciones"]
+        self.assertEqual(set(d["poner"]["datos"]["tipo"]["entre"]), set(self.n.WIDGETS))
+        self.assertEqual(set(d["poner"]["datos"]["lugar"]["entre"]), set(self.n.LUGARES))
+        self.assertEqual(set(d["panel"]["datos"]["cual"]["entre"]), {*self.n.PANELES, "mezclador"})
+
+
 class MicrofonoLimpio(unittest.TestCase):
     def setUp(self):
         self.m = guion("microfono/limpio.py")

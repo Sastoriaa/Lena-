@@ -27,7 +27,9 @@ dwm.DwmGetWindowAttribute.argtypes = wintypes.HWND, wintypes.DWORD, ctypes.c_voi
 
 RAIZ = 2
 ATRAVESABLE, HERRAMIENTA = 0x20, 0x80  # estilos de ventana
-MAXIMIZADA, CON_TITULO = 0x1000000, 0xC00000
+MAXIMIZADA, CON_TITULO, SIEMPRE_ENCIMA = 0x1000000, 0xC00000, 0x8
+# Norbanner reemplaza la barra y el escritorio con dos ventanas del tamaño de la pantalla, casi todas transparentes: no tapan nada.
+NORBANNER, CAPA = "norbanner.exe", "NorbannerShellSurface"
 
 
 class _Monitor(ctypes.Structure):
@@ -78,7 +80,7 @@ def a_la_vista(propias: set[int], escala: float = 1) -> dict[int, Marco]:
 
 # ---------- Juegos ----------
 
-_DEL_SISTEMA = {"explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "lockapp.exe"}
+_DEL_SISTEMA = {NORBANNER, "explorer.exe", "searchhost.exe", "startmenuexperiencehost.exe", "shellexperiencehost.exe", "lockapp.exe"}
 _LISTA_JUEGOS = r"System\GameConfigStore\Children"  # la llena Windows cada vez que abres uno
 _juegos: tuple[float, set[str]] = -1e9, set()
 
@@ -141,11 +143,28 @@ def bajo_el_cursor() -> int | None:
     return user32.GetAncestor(user32.WindowFromPoint(p), RAIZ)
 
 
+def _clase(ventana: int) -> str:
+    clase = ctypes.create_unicode_buffer(64)
+    user32.GetClassNameW(wintypes.HWND(ventana), clase, 64)
+    return clase.value
+
+
+def panel(ventana: int) -> bool:
+    """El menú o los paneles de Norbanner, abiertos: van por encima de todo, también de ella."""
+    return _clase(ventana) == CAPA and bool(_estilo(ventana) & SIEMPRE_ENCIMA)
+
+
+def util(ventana: int, escala: float = 1) -> tuple[float, float, float, float]:
+    """Lo que las barras dejan libre en su pantalla: izquierda, arriba, derecha y abajo."""
+    monitor = _Monitor(ctypes.sizeof(_Monitor))
+    user32.GetMonitorInfoW(user32.MonitorFromWindow(ventana, 2), ctypes.byref(monitor))
+    r = monitor.util
+    return r.left / escala, r.top / escala, r.right / escala, r.bottom / escala
+
+
 def debajo(ventana: int, x: float, y: float, escala: float = 1) -> bool:
     """Si ese punto cae dentro de ella. El escritorio y la barra de tareas no cuentan."""
-    clase = ctypes.create_unicode_buffer(32)
-    user32.GetClassNameW(wintypes.HWND(ventana), clase, 32)
-    if clase.value in ("Progman", "WorkerW", "Shell_TrayWnd") or not (m := marco(ventana, escala)):
+    if _clase(ventana) in ("Progman", "WorkerW", "Shell_TrayWnd", CAPA) or not (m := marco(ventana, escala)):
         return False
     return m.izquierda <= x < m.derecha and m.arriba <= y < m.abajo
 

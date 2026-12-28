@@ -50,6 +50,11 @@ def manda(ventana: int) -> bool:
     return bool((c := hyprland.cliente(ventana)) and (c["fullscreen"] & 2 or _es_juego(c)))
 
 
+def panel(ventana: int) -> bool:
+    """Las barras y los menús son capas aparte, que Hyprland ya dibuja en su sitio."""
+    return False
+
+
 def bajo_el_cursor() -> int | None:
     return hyprland.debajo(*hyprland.cursor())
 

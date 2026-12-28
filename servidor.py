@@ -37,6 +37,7 @@ import charlas
 import clases
 import club
 import conectores
+import cuaderno
 import dia
 import dictado
 import dinero
@@ -79,7 +80,7 @@ import voz_alta
 from comun import frente, programa
 from herramientas import BASE, DATOS
 from mensajes import CUENTALO
-from oido import SONIDOS, Atencion, Oido, separar_nombre
+from oido import SONIDOS, Atencion, Oido, llama_a_alguien, separar_nombre
 from voz import Voz
 from nuclear import NUCLEAR
 from tocadiscos import TOCADISCOS
@@ -94,6 +95,7 @@ SEGUIDO_SUYO = 6.0  # y si se reconoce su voz
 ACOMPANA = SONIDOS | set("aja claro ok okay si uy uff wow mira exacto verdad serio tal cual sip que chevere bien risas".split())
 BASTA = set("ya listo suficiente shh sh callate silencio para".split())
 ESPERA = set("espera esperate esperame perate pera momento momentico segundo un una oye ey".split())
+INSISTE = 25  # segundos: dos «¿me escuchas?» en este rato son con ella, aunque no se le haya entendido el nombre
 SIN_LEER = 90  # segundos sin leer nada, y se deja lo de aprender su voz
 SIN_SEGUIR = 240  # y con un libro, que da para ir por agua
 COMPLETA, LE_FALTA = 0.82, 2.5  # cuánto debe parecerse para dar por leída una frase, y lo que se le espera si no
@@ -163,10 +165,14 @@ class Asistente:
         self.recien_prendido = False  # se abrió sola con el PC, que puede no tener internet todavía
         self.extranos: list[float] = []  # cuándo la llamó alguien que no parece su dueño
         self.oido = Oido(self._al_oir, lambda: self.ocupada or self.hablando, self._al_fallar_oido, self._piso, self._atenta,
-                         self.dueno, lambda: self.hablando and not self.pausada, self._al_interrumpir, self._al_extrano, self._al_microfono)
+                         self.dueno, lambda: self.hablando and not self.pausada, self._al_interrumpir, self._al_extrano, self._al_microfono,
+                         self._al_seguir, cuaderno.en_eso)
+        self.voz.espera = lambda: self.oido.le_habla and self.oido.activo.is_set()
+        self.atencion.contando = cuaderno.en_eso
         self.sin_microfono = False  # y no ha quitado el aviso
         canciones.OIDO = quiso.OIDO = self.oido
         self.dijo = ""  # lo último que contestó
+        self.pregunto = -INSISTE  # cuándo dijo «¿me escuchas?» sin que se le oyera el nombre
         self.ultima: tuple[str, float, float] | None = None  # lo último que le pidieron de viva voz, cuándo terminó y a qué volumen
         self.hablando_desde = 0.0
         self.charla = cerebro.Conversacion(self._de_la_charla, self.ajustes["nombre"], False, idioma=self.ajustes["idioma"])
@@ -547,7 +553,7 @@ class Asistente:
     def _libre(self) -> bool:
         if self.avisando and time.monotonic() > self.avisando:  # la ventana nunca dijo que terminó
             self.avisando, self.hablando = 0.0, False
-        return bool(self.ventanas) and not (self.dicta or self.ocupada or self.hablando or self.voz.faltan or self.charla.permisos or self.clase or self.lector or
+        return bool(self.ventanas) and not (self.dicta or self.oido.le_habla or self.ocupada or self.hablando or self.voz.faltan or self.charla.permisos or self.clase or self.lector or
                                             time.monotonic() < self.atencion.hasta)
 
     async def avisar(self, aviso: avisos.Aviso, en_voz: bool) -> None:
@@ -1018,7 +1024,7 @@ class Asistente:
     def _sigue(self, texto: str, inicio: float, volumen: float | None, suya: bool | None = None) -> str:
         """Lo que venía diciendo, si esto es el resto de la misma idea tras una pausa. Si no, vacío."""
         # Si ya terminó con lo primero, por ejemplo poner una canción, lo que suena ahora puede ser la canción.
-        if suya is False or not self.ultima or volumen is None or not (self.ocupada or self.hablando) \
+        if suya is False or not self.ultima or volumen is None or not (self.ocupada or self.hablando or self.voz.faltan) \
                 or separar_nombre(texto, self.ajustes["nombre"]) is not None:
             return ""
         antes, fin, fuerte = self.ultima
@@ -1051,9 +1057,15 @@ class Asistente:
 
     async def _pausar(self, cual: float) -> None:
         await self.enviar({"tipo": "pausa"})
-        await asyncio.sleep(25)  # más de lo que dura la frase más larga: si no se supo qué quería, sigue con lo suyo
+        await asyncio.sleep(25)  # si no se supo qué quería, sigue con lo suyo
+        while self.oido.le_habla and self.pausada == cual:
+            await asyncio.sleep(1)
         if self.pausada == cual:
             await self.seguir()
+
+    def _al_seguir(self, texto: str, espera: float) -> None:
+        """Lleva rato hablando e hizo una pausa: se le muestra que lo sigue oyendo, sin contestarle."""
+        asyncio.run_coroutine_threadsafe(self.enviar({"tipo": "escuchando", "texto": texto[-160:], "espera": espera}), self.ciclo)
 
     async def seguir(self) -> None:
         self.pausada = 0.0
@@ -1428,6 +1440,10 @@ class Asistente:
             return
         sigue = "" if encima else self._sigue(texto, inicio, volumen, suya)
         decision = ("orden", texto.strip()) if sigue else self.atencion.decidir(texto, inicio, ocupada, volumen, suya, encima, self.dijo)
+        if not decision and suya is not False and self.atencion.motivo == "sin mi nombre" and llama_a_alguien(texto):
+            antes, self.pregunto = self.pregunto, inicio
+            if inicio - antes < INSISTE and not await self._en_llamada():
+                decision, self.pregunto = ("orden", texto.strip()), -INSISTE
         self.ultima = None if decision else self.ultima
         if not decision:
             if volumen is not None:  # sin lo que dijo: solo para poder ajustar el oído

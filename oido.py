@@ -20,6 +20,7 @@ import numpy as np
 import atajos
 import canciones
 import fallos
+import monologo
 import pronuncia
 import quien
 import tono
@@ -38,6 +39,8 @@ MAXIMO = 60              # bloques: 15 s
 SIN_USO = 90             # segundos sin oír nada para ella que aguarda en un juego antes de soltar el modelo
 RESPIRO = 2              # bloques callados que cortan un pedazo cuando lee de corrido: medio segundo, lo de un punto
 ENCIMA, DESDE = 5, 8     # bloques en que se busca su voz mientras ella habla, y hasta dónde se mira atrás para no perder su comienzo
+CORTA = 27                # hasta aquí, casi siete segundos, si quedó a medias se vuelve a oír todo junto; una más larga va por pedazos
+SEGUIDO = 6.0             # segundos: si sigue hablando tan pronto, no había terminado
 SALTO, CAIDA = 14, 18    # decibeles entre el ruido del cuarto y quien habla cerca
 SALUDOS = {"oye", "hola", "hey", "ey", "ok", "eh"}
 SONIDOS = {"m", "mm", "mmm", "hm", "hmm", "mhm", "uh", "um", "uhm", "eh", "ah", "oh", "h"}  # así se transcribe una tos
@@ -49,6 +52,7 @@ CALLAR = {"para", "callate", "detente", "silencio", "basta", "olvidalo", "nada"}
 
 
 # Con estas empieza una orden o una pregunta. Detrás de un nombre mal oído, confirman que era con el asistente.
+CASI_LLAMADA = 10.0  # y si detrás viene un «¿me escuchas?»: sin su nombre, la diferencia no baja de 14
 CASI_IGUAL = 5.6  # cuánto menos probable puede ser su nombre que lo que se oyó; con otras palabras y un pedido detrás, la diferencia pasa de 8
 ORDENES = set("""abre abreme cierra pon ponme po pom quita sube subele baja bajale para pausa sigue continua reproduce
 siguiente anterior silencia busca buscame dime di cuentame explicame ayudame lee leeme escribe escribele manda mandale
@@ -64,6 +68,10 @@ claro nombe ombe hombe men mejor tambien ademas luego despues otra cosa por favo
 # Ante estas, su nombre al final es de quien se habla: «ella es Lena», «le puse Lena», «le dije a Lena».
 NOMBRANDO = set("a es era soy fue puse puso pusieron llama llamo llamaba llame de del con la para por y o como dice dijo digo decir dije sin mi tu su sobre que".split())
 DE_ELLA = r"(?:se llama|me dijo|le dijo|nos dijo|dijo|dice que|puso|tiene|es (?:mi|la|el|una?|muy|de)|era)\b"  # «Lena se llama mi asistente»
+# Esto solo se le dice a alguien que está oyendo: detrás de un nombre parecido al suyo, era con ella aunque falte la coma.
+LE_HABLA = re.compile(r"(?:(?:ya|no|si|tu|ahora|todavia|aun|por ?que|es que|acaso) )*(?:me (?:escuchas?te|escuchas|oyes|oiste|oistes|entiendes|entendiste|copias|respondes|contestas|haces caso)"
+                      r"|(?:me (?:escucha|oye)|estas|despierta)$|(?:estas|sigues|andas) (?:ahi|aqui|despierta|dormida|viva|lista|ocupada|sorda|bien)|te (?:estoy hablando|hablo|dormiste|fuiste|moriste|quedaste)"
+                      r"|(?:contesta|responde|habla|escucha|oye|atiende)me|despiertate|respondes|contestas)\b")
 MAL_PON = r"(?i)^(pom?|(?:con|por)(?= m[uú]sica))\b"  # así se oye a veces «pon»
 
 
@@ -83,6 +91,11 @@ def _parecido(dicha: str, nombre: str) -> float:
     return SequenceMatcher(None, dicha, nombre).ratio()
 
 
+def le_habla(texto: str) -> bool:
+    """«¿Me escuchas?», «¿estás ahí?», «contéstame»."""
+    return LE_HABLA.match(_solo(texto)) is not None
+
+
 def _al_comienzo(texto: str, buscado: str) -> str | None:
     """La orden de una frase que empieza llamando al asistente, aunque su nombre se haya oído mal."""
     palabras = list(re.finditer(r"\w+", texto))
@@ -95,7 +108,7 @@ def _al_comienzo(texto: str, buscado: str) -> str | None:
         parecido = _parecido(dicha, buscado)
         if parecido >= 0.75:
             # «Elena, abre…», «Plena abre…» y «Oye, Elena» son un «Lena» mal oído; «Elena viene a cenar» no.
-            if re.match(r"\s*[,.!:]\s*\W*\w", texto[m.end():]) or sigue in ORDENES or re.match(MAL_PON, resto):
+            if re.match(r"\s*[,.!:]\s*\W*\w", texto[m.end():]) or sigue in ORDENES or re.match(MAL_PON, resto) or le_habla(resto):
                 return resto
             if saludo not in ("", "hola", "hoy") or (not sigue and not saludo and parecido > 0.75):
                 return resto
@@ -155,8 +168,16 @@ def separar_nombre(texto: str, nombre: str) -> str | None:
     return None
 
 
+def llama_a_alguien(texto: str, desde: int = 0) -> bool:
+    """«¿Me escuchas?», o «Leila, ¿me escuchas?»: hasta dos palabras antes, que pueden ser un nombre."""
+    dicho = _solo(texto).split()
+    return len(dicho) <= 8 and any(le_habla(" ".join(dicho[n:])) for n in range(desde, 3))
+
+
 def quiza_su_nombre(texto: str, nombre: str) -> bool:
     """Si el comienzo se parece a su nombre, para mirarlo con más cuidado. Es solo un primer filtro: casi todo lo que se oye no va con ella."""
+    if llama_a_alguien(texto, 1):
+        return True
     comienzo = re.sub(r"[^a-z]", "", normalizar(re.sub(r"(?i)^\W*(?:oye|hoy|hey|ey|hola)\b", "", texto)))[:len(nombre) + 3]
     buscado = normalizar(nombre)
     return any(_parecido(comienzo[a:a + n], buscado) >= 0.7 for a in range(3) for n in range(len(buscado) - 1, len(buscado) + 2) if len(comienzo[a:]) >= n)
@@ -167,7 +188,7 @@ def pide_algo(orden: str | None) -> bool:
     if not orden:
         return False
     primera = normalizar(re.match(r"\W*(\w*)", orden)[1])
-    return primera in ORDENES or set(re.findall(r"\w+", normalizar(orden))) <= CALLAR or atajos.buscar(orden) is not None or canciones.puede_ser(orden)
+    return primera in ORDENES or le_habla(orden) or set(re.findall(r"\w+", normalizar(orden))) <= CALLAR or atajos.buscar(orden) is not None or canciones.puede_ser(orden)
 
 
 def el_de_verdad(sd) -> int | None:
@@ -185,6 +206,7 @@ class Atencion:
     SEGUNDOS = 8
     SUYOS = 30   # si reconoce la voz de su dueño, le puede seguir la charla más rato sin que la nombre
     JUGANDO = 40  # y en un juego hay que darle tiempo de pensar
+    CONTANDO = 90  # o si están armando una historia: se queda callado imaginándola y sigue
     MARGEN = 14  # decibeles que puede bajar la voz entre que la llaman y lo que sigue
 
     def __init__(self, nombre: str, piso=lambda: None):
@@ -193,11 +215,12 @@ class Atencion:
         self.hasta = self.hasta_suya = 0.0
         self.llamada: float | None = None  # a qué volumen dijeron su nombre
         self.jugando = False
+        self.contando = lambda: False
         self.motivo = ""          # por qué no le hizo caso a lo último
 
     def atender(self) -> None:
         ahora = time.monotonic()
-        self.hasta, self.hasta_suya = ahora + (self.JUGANDO if self.jugando else self.SEGUNDOS), ahora + (self.JUGANDO if self.jugando else self.SUYOS)
+        self.hasta, self.hasta_suya = ahora + (self.JUGANDO if self.jugando else self.SEGUNDOS), ahora + (self.CONTANDO if self.contando() else self.JUGANDO if self.jugando else self.SUYOS)
 
     def soltar(self) -> None:
         self.hasta = self.hasta_suya = 0.0
@@ -334,7 +357,7 @@ def _a_volumen(audio: np.ndarray) -> np.ndarray:
 class Oido:
     def __init__(self, al_oir, ocupada, al_fallar, piso=lambda: None, atenta=lambda _: False, dueno=None, suena=lambda: False,
                  al_interrumpir=lambda: None, al_extrano=lambda: None,
-                 al_microfono=lambda hay: None):
+                 al_microfono=lambda hay: None, al_seguir=lambda texto, espera: None, cuenta=lambda: False):
         self.al_oir = al_oir          # (texto, inicio, ocupada, rasgos de la voz, volumen, otras versiones, fin, suya, encima)
         self.ocupada = ocupada        # () -> bool
         self.al_fallar = al_fallar    # (mensaje)
@@ -346,6 +369,10 @@ class Oido:
         self.al_interrumpir = al_interrumpir  # apenas nota que su dueño le habla encima
         self.al_extrano = al_extrano  # la llamó alguien que no parece él
         self.al_microfono = al_microfono  # (hay): dejó de haber micrófono, o volvió
+        self.al_seguir = al_seguir    # (lo que lleva dicho, cuánto se le va a esperar): sigue con la palabra
+        self.cuenta = cuenta          # () -> bool: están con una de sus historias
+        self.le_habla = False         # su dueño le está hablando ahora mismo: que no empiece a contestar
+        self._fin = self._hablo = self._de_mas = 0.0  # cuándo terminó lo último que le dijo, cuánto duró, y lo que se le espera de más por haberlo cortado
         self.leer = None              # mientras aprende su voz: (texto, audio, volumen)
         self.seguir = None            # mientras lee un libro: (audio)
         self.apuntar = None           # mientras graba una clase: (texto, inicio)
@@ -419,12 +446,14 @@ class Oido:
         ultimos: deque = deque(maxlen=DESDE)
         callados, limite, encima, inicio, ocupada, interrumpio = 0, SILENCIO, 0, 0.0, False, False
         adelanto: Future | None = None
+        mono: monologo.Monologo | None = None  # lo que lleva dicho, mientras se sabe si ya terminó
+        de_otro, self.le_habla = False, False
         while self.activo.is_set():
             ahora, bloque = self._cola.get(timeout=5)  # si no llega audio, se perdió el micrófono
             if toma := self.toma:
                 toma.sumar(ahora, previos, bloque)
                 previos.append(bloque)
-                frase = []
+                frase, mono = [], self._entregar(mono)
                 continue
             voz, pico = self.hay_voz(np.concatenate([*list(previos)[-2:], bloque])), tono.pico(bloque)
             ultimos.append(bloque)
@@ -440,7 +469,8 @@ class Oido:
                 frase, picos, callados, limite = list(ultimos)[desde:-1], antes[-3:-1], 0, SILENCIO
                 encima, inicio, ocupada, interrumpio = 0, ahora - (len(antes) - desde) * BLOQUE / MUESTRAS, False, True
             if not frase:
-                picos, interrumpio, adelanto = [], False, None
+                picos, interrumpio, adelanto, de_otro = [], False, None, False
+                self.le_habla = mono is not None
             # La mediana, y no lo más fuerte: un golpe en la mesa o una tecla haría pasar por silencio el resto de la frase.
             fuerte = float(np.median(picos)) if picos else pico
             # El ruido del cuarto a veces parece voz. Si alguien empieza a hablar encima, lo de antes no cuenta;
@@ -455,6 +485,8 @@ class Oido:
                     frase, picos, callados, limite = [*previos, bloque], [pico], 0, SILENCIO
                     inicio, ocupada = ahora - (encima > 0) * BLOQUE / MUESTRAS, self.ocupada()
                     encima = 0
+                elif mono and ahora >= mono.vence:
+                    mono = self._entregar(mono)
                 previos.append(bloque)
                 continue
             previos.append(bloque)
@@ -463,33 +495,43 @@ class Oido:
                 if not encima:
                     picos.append(pico)
                 callados, limite, adelanto = 0, SILENCIO, None
+                if len(picos) == ENCIMA and (mono or ocupada and self.atenta(inicio)) and self.dueno.la_conoce:
+                    es_el = self.dueno.es_suya(self.dueno.parecido(np.concatenate(frase[-ENCIMA:])))
+                    de_otro, self.le_habla = es_el is False, bool(mono or es_el)
             else:
                 callados += 1
                 if callados == PRONTO and not (interrumpio or self.leer or self.seguir or self.apuntar):
-                    adelanto = self._adelanta.submit(self._adelantar, np.concatenate(frase), inicio)
+                    adelanto = self._adelanta.submit(self._adelantar, np.concatenate(frase), inicio, mono is not None)
+            if mono and de_otro and ahora >= mono.vence:  # lo que suena ahora es otra persona, o un video
+                mono = self._entregar(mono)
             if self.seguir and (callados >= RESPIRO or len(frase) >= MAXIMO):
                 frase = self._pedazo_leido(frase, callados)
                 previos = deque([] if frase else [bloque], maxlen=ANTES)  # sin la cola de lo que ya leyó
                 continue
             if callados < limite and len(frase) < MAXIMO and not (limite == SILENCIO and adelanto and adelanto.done() and self._ya_esta(adelanto.result())):
                 continue
+            resto: list = []
+            if callados < SILENCIO and len(frase) >= MAXIMO:  # no ha parado en 15 segundos: se corta donde menos suena, y lo demás sigue
+                frase, resto = self._cortar(frase)
+                adelanto, limite = None, SILENCIO
+            cortado, dura = bool(resto), (len(frase) - callados * (not resto)) * BLOQUE / MUESTRAS
             if limite == SILENCIO:  # si ya se esperó de más y no dijo nada, vale lo que se había entendido
                 ocupada = not interrumpio and (ocupada or self.ocupada())
                 audio = np.concatenate(frase)
                 volumen = tono.volumen(audio)
                 if self.leer:
                     self.leer(self.transcribir(audio, True)[0], audio, volumen)
-                    frase = []
+                    frase, inicio = resto, inicio + dura
                     continue
                 if self.apuntar and not interrumpio and not self.suena():
                     dicho = self.transcribir(audio, True)[0]
                     if separar_nombre(dicho, self.nombre) is None:  # si la nombran, sigue el camino de siempre
                         if self.apuntar:
                             self.apuntar(dicho, inicio)
-                        frase = []
+                        frase, inicio = resto, inicio + dura
                         continue
                 if not interrumpio and self.fondo.es_ruido(volumen, inicio):
-                    frase = []
+                    frase, inicio = resto, inicio + dura
                     continue
                 oida = adelanto.result() if adelanto else None
                 parecido = oida.parecido if oida else self.dueno.parecido(audio)
@@ -497,19 +539,19 @@ class Oido:
                 if parecido is not None and self.solo_dueno and not interrumpio and parecido < self.dueno.umbral - 2 * quien.HOLGURA:
                     logging.info("Oído: %.1f s, %.0f dB, otra voz (%.2f)", len(audio) / MUESTRAS, volumen, parecido)
                     fallos.descarto(len(audio) / MUESTRAS, volumen, parecido)
-                    frase = []
+                    frase, inicio = resto, inicio + dura
                     continue
                 if not interrumpio and self.dueno.es_suya(parecido) and self.suena():  # fue tan corto que no se notó a tiempo
                     ocupada, interrumpio = False, True
                     self.al_interrumpir()
-                atenta = interrumpio or self.atenta(inicio)
+                atenta = interrumpio or mono is not None or self.atenta(inicio)
                 versiones = oida.versiones if oida and oida.versiones and oida.atenta == atenta else self._entender(audio, atenta)
                 texto = versiones[0]
                 orden = separar_nombre(texto, self.nombre)
-                if len(frase) < MAXIMO and (orden is not None or atenta) and a_medias(texto if orden is None else orden):
+                if not mono and len(frase) <= CORTA and (orden is not None or atenta) and a_medias(texto if orden is None else orden):
                     limite += ESPERA  # se quedó pensando: si sigue hablando, es la misma frase
                     continue
-            frase = []
+            frase = resto
             suya = True if interrumpio else self.dueno.es_suya(parecido, orden is not None)
             if suya is not False and orden is not None:
                 self.fondo.la_llamaron()
@@ -517,15 +559,57 @@ class Oido:
             logging.info("Oído: %.1f s, %.0f dB, %s%s%s", len(audio) / MUESTRAS, volumen,
                          "me llamaron" if orden is not None else "sin mi nombre" if texto else "no se entendió",
                          "" if parecido is None else f", voz {parecido:.2f}", ", me interrumpió" if interrumpio else "")
+            desde, inicio = inicio, inicio + dura
             if suya is False and self.solo_dueno:
                 fallos.descarto(len(audio) / MUESTRAS, volumen, parecido)
                 if orden is not None:
                     self.al_extrano()
                 continue
             # Si la interrumpió, se avisa aunque no se entienda nada: está callada, esperando a saber qué quería.
-            if (texto or interrumpio) and self.activo.is_set():
-                self.al_oir(texto, inicio, ocupada, tono.medir(audio, texto), volumen, versiones[1:], ahora - callados * BLOQUE / MUESTRAS,
-                            suya, interrumpio)
+            if not (texto or interrumpio) or mono and not suya and volumen < mono.volumen - SALTO:
+                continue
+            if orden is not None and set(_solo(orden).split()) <= CALLAR and orden:  # «Lena, olvídalo»: ya no quiere que conteste a eso
+                mono = None
+            fin = ahora if resto else ahora - callados * BLOQUE / MUESTRAS
+            if mono is None:
+                # Si se le estaba contestando y él siguió, no había terminado: que la próxima vez tenga más paciencia.
+                sigue = orden is None and ocupada and desde - self._fin < SEGUIDO and self._hablo >= monologo.LARGA / 2
+                if desde - self._fin > monologo.RATO:
+                    self._de_mas = 0.0
+                elif sigue:
+                    self._de_mas = min(self._de_mas + 1.0, monologo.TOPE_DE_MAS)
+                mono = monologo.Monologo(self.nombre, desde, ocupada, interrumpio, volumen, self._hablo if sigue else 0.0)
+            elif mono.pedazos and set(_solo(texto).split()) <= SONIDOS:  # «mmm»: está pensando cómo sigue
+                mono.vence = max(mono.vence, ahora + 1.5)
+                continue
+            mono.sumar(texto, orden, versiones, audio, dura, fin, suya, cortado)
+            espera = self._paciencia(mono, orden if orden is not None else texto) if orden is not None or atenta else 0.0
+            if (resto and (orden is not None or atenta) or espera) and mono.segundos < monologo.MAS_LARGO:
+                mono.vence, self.le_habla = ahora + espera, True
+                self.al_seguir(mono.texto(), espera)
+                continue
+            mono = self._entregar(mono)
+
+    def _paciencia(self, m: monologo.Monologo, ultimo: str) -> float:
+        """Segundos que se le van a esperar, además del de siempre, por si está pensando cómo sigue."""
+        if m.pedazos == 1 and (not ultimo or atajos.buscar(ultimo) is not None):
+            return 0.0
+        return monologo.paciencia(ultimo, m.segundos + m.llevaba, m.aviso, self.cuenta(), a_medias(ultimo), self._de_mas)
+
+    def _entregar(self, m: monologo.Monologo | None) -> None:
+        """Ya terminó: que le contesten."""
+        if m and self.activo.is_set():
+            self._fin, self._hablo = m.fin, m.segundos + m.llevaba
+            if m.pedazos > 1:
+                logging.info("Oído: %.0f s seguidos, en %d pedazos", m.segundos, m.pedazos)
+            texto = m.texto() if m.pedazos > 1 else m.versiones[0]
+            self.al_oir(texto, m.inicio, m.ocupada, tono.medir(m.audio, texto), m.volumen, m.otras(), m.fin, m.suya, m.interrumpio)
+
+    def _cortar(self, frase: list) -> tuple[list, list]:
+        """Hasta donde menos suena, y lo que sigue."""
+        audio = np.concatenate(frase)
+        n = round(len(partir(audio)[0]) / BLOQUE)
+        return frase[:n], frase[n:]
 
     def _entender(self, audio: np.ndarray, atenta: bool) -> list[str]:
         with self._turno:
@@ -563,10 +647,10 @@ class Oido:
             modelo = self._con_modelo()
             return modelo.en_su_sitio(sonido, comienzos, modelo.lista(nombres), **como)
 
-    def _adelantar(self, audio: np.ndarray, inicio: float) -> Oida | None:
+    def _adelantar(self, audio: np.ndarray, inicio: float, sigue: bool) -> Oida | None:
         """En otro hilo, mientras se confirma que ya terminó de hablar. Si sigue hablando, se tira."""
         try:
-            parecido, atenta = self.dueno.parecido(audio), self.atenta(inicio)
+            parecido, atenta = self.dueno.parecido(audio), sigue or self.atenta(inicio)
             de_otro = parecido is not None and self.solo_dueno and parecido < self.dueno.umbral - 2 * quien.HOLGURA
             return Oida(parecido, atenta, [] if de_otro or self.fondo.parece(tono.volumen(audio), inicio) else self._entender(audio, atenta))
         except Exception:  # se hará como siempre, al terminar
@@ -710,8 +794,10 @@ class Oido:
         la_llaman = separar_nombre(rapido, self.nombre) is not None
         if rapido and not la_llaman and quiza_su_nombre(rapido, self.nombre):
             # «Plena por normal», «Le enable YouTube»: si oírlo como su nombre es casi igual de probable y detrás viene un pedido, era con ella.
-            como_nombre, menos = modelo.si_empezara(oido, self.nombre)
-            if menos >= -CASI_IGUAL and pide_algo(separar_nombre(como_nombre, self.nombre)):
+            saludo = re.match(r"\W*(\w+)", rapido)[1]
+            como_nombre, menos = modelo.si_empezara(oido, f"{saludo}, {self.nombre}" if normalizar(saludo) in SALUDOS and le_habla(_solo(rapido).split(" ", 2)[-1]) else self.nombre)
+            pedido = separar_nombre(como_nombre, self.nombre)
+            if menos >= -(CASI_LLAMADA if le_habla(pedido or "") else CASI_IGUAL) and pide_algo(pedido):
                 logging.info("Oído: su nombre sonó raro (%.1f)", menos)
                 rapido, la_llaman = como_nombre, True
         # Lo que no va con ella, que es casi todo, se mira una sola vez.

@@ -227,7 +227,7 @@ _aparecio = [0]  # la ventana de lo último que se abrió así
 _PARA_CAMBIAR = (0x01, 0x12, 0x5B, 0x5C)  # el clic, Alt y la tecla de Windows: con eso cambia uno de ventana
 # Lo que Windows pone delante por su cuenta: el menú de inicio, el cambio de ventanas, la barra de tareas.
 _DE_WINDOWS = ("Shell_", "Windows.UI.Core", "XamlExplorerHost", "MultitaskingView", "ForegroundStaging", "TaskSwitcher", "TopLevelWindowForOverflow",
-               "Progman", "WorkerW", "#32768")
+               "Progman", "WorkerW", "#32768", "NorbannerShell", "NorbannerMenu")
 
 
 def aparecida() -> int:

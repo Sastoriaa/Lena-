@@ -71,6 +71,7 @@ import mano
 import memoria
 import mensajes
 import modos
+import monologo
 import musica
 import natural
 import notificaciones
@@ -413,8 +414,11 @@ class Activacion(unittest.TestCase):
             "Lenapo música de Bad Bunny.": "pon música de Bad Bunny", "Elena Pom Música.": "pon Música",
             "Plena con música de Bad Bunny.": "pon música de Bad Bunny", "Elena con su hermana.": None,
             "No sé qué poner. Lena, abre YouTube.": "abre YouTube", "Abre YouTube, Elena.": "Abre YouTube",
+            "Elena me escuchas?": "me escuchas?", "¿Plena ya me escuchas?": "ya me escuchas?", "Elena estás ahí": "estás ahí",
+            "Elena contéstame.": "contéstame", "Elena, te estoy hablando.": "te estoy hablando",
             # Y esto no es con ella:
-            "Le narró la historia.": None,
+            "Le narró la historia.": None, "Elena está lista.": None, "Elena está bien, gracias.": None, "Elena me escucha siempre.": None,
+            "¿Me escuchas, hermano?": None, "Oye, ¿me escuchas?": None, "Mi mamá no me escucha.": None, "Elena despierta temprano.": None,
             "Llena el vaso de agua.": None, "La cena está lista.": None, "Cena.": None, "Luna llena.": None,
             "El leñador cortó el árbol.": None, "Mi amiga Elena es de Cali.": None, "Oye, buena idea.": None,
             "Ayer vi a Lena en el cine.": None, "Mi hermana compró una casa.": None, "": None,
@@ -712,6 +716,95 @@ class Activacion(unittest.TestCase):
         dos = [0.2 if 5 <= n < 12 else 0.01 if 20 <= n < 27 else 0.0005 for n in range(40)]
         self.assertEqual([round(o[1] / 0.256) for o in self.escuchar(dos, lambda a: ["Lena, algo"], voz=lambda n: dos[n] > 0.001)], [5, 20])
 
+    def largo(self, tramos, dice, **mas):
+        """Habla en esos segundos, y en cada pedazo se le entiende lo siguiente de `dice`. Devuelve lo que se atendió y en qué segundo, los pedazos y lo que se fue mostrando."""
+        a_bloque = lambda s: round(s / 0.256)  # noqa: E731
+        habla = {n for a, b in tramos for n in range(a_bloque(a), a_bloque(b))}
+        largos, cuando, mostrado, faltan = [], [], [], list(dice)
+        viejo = oido.Oido.__init__
+
+        def con(o, al_oir, *a, **k):
+            viejo(o, lambda *x: (cuando.append(self.n[0] * 0.256), al_oir(*x)), *a, **k)
+        with mock.patch.object(oido.Oido, "__init__", con):
+            oidas = self.escuchar([0.1 if n in habla else 0.0005 for n in range(a_bloque(tramos[-1][1] + 14))],
+                                  lambda a: largos.append(len(a) / oido.MUESTRAS) or [faltan.pop(0) if faltan else "algo más"],
+                                  voz=lambda n: n in habla, al_seguir=lambda t, e: mostrado.append(t), **mas)
+        return [(o[0], round(c - tramos[-1][1], 1)) for o, c in zip(oidas, cuando)], largos, mostrado
+
+    def test_lo_deja_explicar_largo(self):
+        # 40 segundos sin parar: va por pedazos, sin repetir ni perder nada, y se atiende una sola vez.
+        oidas, largos, mostrado = self.largo([(1, 41)], ["Lena, la magia sale de la sangre.", "Y por eso los nobles", "la guardan."])
+        self.assertEqual(len(oidas), 1)
+        self.assertTrue(oidas[0][0].startswith("Lena, la magia sale de la sangre y por eso los nobles la guardan"), oidas)
+        self.assertAlmostEqual(sum(largos), 40 + (oido.ANTES + oido.SILENCIO) * 0.256, delta=0.6)
+        self.assertEqual(mostrado[0], "Lena, la magia sale de la sangre.")
+        # Para a pensar tres segundos después de una explicación: no ha terminado.
+        oidas, *_ = self.largo([(1, 13), (16, 26), (29, 34)], ["Lena, hay dos hermanos.", "Uno es rey.", "El otro huyó."])
+        self.assertEqual([o[0] for o in oidas], ["Lena, hay dos hermanos. Uno es rey. El otro huyó."])
+        self.assertLess(oidas[0][1], 5)
+        # Si le da la palabra, no se hace esperar.
+        oidas, *_ = self.largo([(1, 13), (16, 26), (28, 30)], ["Lena, hay dos hermanos.", "¿Por qué se odian? Por el trono.", "¿Qué opinas?"])
+        self.assertEqual(oidas[0][0], "Lena, hay dos hermanos. ¿Por qué se odian? Por el trono. ¿Qué opinas?")
+        self.assertLess(oidas[0][1], 2.2)
+        # Avisó que iba a explicar: puede callarse siete segundos. Y nombrarla de nuevo no borra lo de antes.
+        oidas, *_ = self.largo([(1, 4), (10.5, 14), (20, 22)], ["Lena, te voy a explicar la guerra.", "Empezó por un río.", "Lena, eso es todo."])
+        self.assertEqual([o[0] for o in oidas], ["Lena, te voy a explicar la guerra. Empezó por un río. eso es todo."])
+        # Lo que no va con ella no se junta ni se espera.
+        oidas, _, mostrado = self.largo([(1, 13), (16, 26)], ["Ayer fui al mercado.", "Y compré pan."])
+        self.assertEqual(([o[0] for o in oidas], mostrado), (["Ayer fui al mercado.", "Y compré pan."], []))
+
+    def test_una_orden_corta_no_espera_nada(self):
+        for dice, dura in (("Lena, abre YouTube", 2), ("Lena, ¿cuál es la capital de Mongolia?", 3)):
+            for contando in (False, True):
+                (texto, tarda), = self.largo([(1, 1 + dura)], [dice], cuenta=lambda c=contando: c)[0]
+                self.assertEqual(texto, dice)
+                self.assertLess(tarda, 1.4, (dice, contando))
+        # Si están con una historia, a una frase suelta sí le da un momento.
+        self.assertEqual(len(self.largo([(1, 5), (8, 12)], ["Lena, el rey muere", "y el hermano vuelve."], cuenta=lambda: True)[0]), 1)
+        # «Lena, olvídalo» tira lo que iba diciendo.
+        self.assertEqual([o[0] for o in self.largo([(1, 13), (15, 16)], ["Lena, hay dos hermanos.", "Lena, olvídalo."])[0]], ["Lena, olvídalo."])
+
+    def test_si_lo_corto_la_proxima_vez_espera_mas(self):
+        # Contestó tras una frase de ocho segundos, y él siguió: no había terminado.
+        ocupada = lambda n: n * 0.256 > 10.5  # noqa: E731
+        oidas, *_ = self.largo([(1, 9), (14, 24)], ["Lena, el rey muere.", "Y el hermano vuelve."], ocupada=ocupada, atenta=lambda _: True)
+        self.assertEqual(len(oidas), 2)
+        self.assertEqual(self.o._de_mas, 1.0)
+
+    def test_sabe_cuando_le_dan_la_palabra(self):
+        for frase, si in {"¿Qué opinas?": True, "y ahí murió. ¿Qué dices tú?": True, "Eso es todo.": True, "ya terminé": True, "dime": True,
+                          "¿Por qué se odian los hermanos?": False, "no sé si me explico": False, "eso fue todo lo que pasó en la guerra": False}.items():
+            self.assertEqual(monologo.le_toca(frase), si, frase)
+        for frase, si in {"te voy a explicar cómo funciona la magia": True, "no me contestes hasta que termine": True, "déjame que te cuente": True,
+                          "cuéntame un chiste": False, "explícame la sepsis": False, "abre YouTube": False}.items():
+            self.assertEqual(monologo.avisa(frase), si, frase)
+
+    def test_no_contesta_mientras_le_hablan(self):
+        async def probar():
+            dicho, habla = [], [True]
+
+            async def enviar(m):
+                dicho.append(m["tipo"])
+            v = voz.Voz(enviar)
+            v.elegida, v.espera = "azure-x", lambda: habla[0]
+            v._audio = mock.AsyncMock(return_value=(b"", 1.0, b""))
+            tarea = asyncio.create_task(v.trabajar())
+            v.encolar("Claro que sí.")
+            await asyncio.sleep(0.3)
+            self.assertEqual(dicho, [])
+            habla[0] = False
+            await asyncio.sleep(0.3)
+            self.assertEqual(dicho, ["audio"])
+            habla[0] = True
+            v.encolar("Otra cosa.")
+            await asyncio.sleep(0.2)
+            v.callar()  # siguió hablando, y lo que iba a contestar ya no sirve
+            habla[0] = False
+            await asyncio.sleep(0.3)
+            self.assertEqual(dicho, ["audio"])
+            tarea.cancel()
+        asyncio.run(probar())
+
     def test_sabe_si_quedo_a_medias(self):
         for frase, si in {"búscame": True, "pon la canción de": True, "escríbele a": True, "abre YouTube": False, "para": False, "dime": False,
                           "¿con qué?": False, "¿qué es esto?": False, "sí": False, "": False, "cuéntame algo, pero": True}.items():
@@ -923,6 +1016,15 @@ class Memoria(unittest.TestCase):
             memoria.olvidar("Tiene un perro negro")
         memoria.olvidar("Su hermana se llama Lucía.")
         self.assertEqual(memoria.leer(), ["Se llama Ana."])
+
+    def test_las_instrucciones_no_le_quedan_grandes_a_windows(self):
+        """Cada programa conectado las alarga, y con más de 32.767 letras en la orden Claude no abre."""
+        from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+        with mock.patch.object(cerebro, "instrucciones", return_value="ñ" * 60_000):
+            opciones = Conversacion(None, "Lena", True)._opciones()
+        self.assertEqual(Path(opciones.system_prompt["path"]).read_text(encoding="utf-8"), "ñ" * 60_000)
+        opciones.cli_path = "claude.exe"
+        self.assertLess(len(subprocess.list2cmdline(SubprocessCLITransport("", opciones)._build_command())), 20_000)
 
     def test_sabe_quien_habla(self):
         memoria.recordar("Se llama Simón. Lo escribe «Simon».", "")
@@ -3466,6 +3568,8 @@ w.show(); app.processEvents(); print(int(w.winId()), w.devicePixelRatioF(), flus
         self.addCleanup(ventana.kill)
         suya, escala = ventana.stdout.readline().split()
         escala = float(escala)
+        if escritorio.sin_tocar() < 20:
+            self.skipTest("está usando el mouse")
         antes = mano.cursor()
         self.addCleanup(mano.poner, *antes)
 
@@ -3851,6 +3955,38 @@ for delante in (casi, entera, casi):
                            timeout=60, cwd=Path(__file__).parent.parent)
         self.assertEqual(r.stdout.splitlines(), ["True False", "True False True "], r.stderr)
 
+    def test_convive_con_norbanner(self):
+        """La barra y el escritorio de Norbanner miden toda la pantalla, pero no son un juego: ella sigue a la vista, detrás solo de su menú."""
+        codigo = """
+import sys; sys.path.insert(0, ".")
+import lena, bordes
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtWidgets import QApplication, QWidget
+app = QApplication([])
+capa = QWidget(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
+capa.setWindowOpacity(0); capa.setAttribute(Qt.WA_ShowWithoutActivating); capa.setGeometry(app.primaryScreen().geometry()); capa.show(); app.processEvents()
+suya, clase, ruta = int(capa.winId()), bordes._clase, bordes._ruta
+print(bordes.manda(suya), bordes.debajo(suya, 500, 500), bordes.panel(suya))
+bordes._clase = lambda v: bordes.CAPA if v == suya else clase(v)
+bordes._ruta = lambda v: "C:/x/norbanner.exe".replace("/", chr(92)) if v == suya else ruta(v)
+print(bordes.manda(suya), bordes.debajo(suya, 500, 500), bordes.panel(suya))
+v = lena.Ventana(); v.reloj.stop(); v.show(); app.processEvents()
+def delante_de(a, b):
+    orden = []
+    bordes.user32.EnumWindows(bordes.VISITA(lambda w, _: orden.append(w) or True), 0)
+    return orden.index(a) < orden.index(b)
+yo = int(v.winId())
+v.cuerpo.apartar(False); print(delante_de(yo, suya), end=" ")
+lena.frente = lambda: suya
+v.colocar(); print(delante_de(suya, yo), bool(bordes._estilo(yo) & 8))
+v.area = QRect(0, 0, 1920, 1080); v.casa = QPoint(1464, 320); v.move(v.casa); v.resize(440, 760)
+v.acomodar(QRect(64, 10, 1846, 1060)); print(v.casa.toTuple(), v.pos().toTuple(), end=" ")
+v.acomodar(QRect(0, 0, 1920, 1080)); print(v.casa.toTuple())
+"""
+        r = subprocess.run([sys.executable, "-X", "utf8", "-c", codigo], capture_output=True, text=True, encoding="utf-8",
+                           timeout=60, cwd=Path(__file__).parent.parent)
+        self.assertEqual(r.stdout.splitlines(), ["True True False", "False False True", "True True True", "(1454, 310) (1454, 310) (1464, 320)"], r.stderr)
+
     def test_la_pagina_dice_donde_atravesarla(self):
         """Lo transparente deja pasar los clics, y ella los recibe; pero no los que da con el mouse."""
         codigo = """
@@ -4202,6 +4338,24 @@ class Servidor(unittest.TestCase):
         self.assertEqual(asyncio.run(probar(True, "Mm.", 1003.0, True, None, -30)), [primero])
         self.assertEqual(asyncio.run(probar(True, "Lena, pon Creep", 1003.0, True, None, -30)),
                          [primero, ("pon Creep", "", False, [], "", None, False)])  # la vuelve a llamar: es otra cosa
+
+    def test_si_insiste_en_que_si_lo_escucha_contesta(self):
+        """Dos «¿me escuchas?» seguidos son con ella, aunque su nombre se haya oído como otra cosa."""
+        async def probar(*frases, llamada=False, suya=None):
+            a = self.asistente
+            a._preparando, a.pregunto = None, -100.0
+            a.atencion.soltar()
+            with mock.patch.object(a, "interrumpir", mock.AsyncMock()), mock.patch.object(a.voz, "preparar", mock.AsyncMock()), \
+                    mock.patch.object(a.costumbre, "comparar", return_value=""), mock.patch.object(a, "_situacion", return_value={"en_llamada": llamada}):
+                for cuando, dice in frases:
+                    await a.oir(dice, 1000.0 + cuando, False, None, -30, [], 1001.0 + cuando, suya)
+            return [a.pedidos.get_nowait()[0] for _ in range(a.pedidos.qsize())]
+        self.assertEqual(asyncio.run(probar((0, "¿Me escuchas?"), (6, "Y él, ¿me escuchas?"))), ["Y él, ¿me escuchas?"])
+        self.assertEqual(asyncio.run(probar((0, "¿Me escuchas?"))), [])
+        self.assertEqual(asyncio.run(probar((0, "¿Me escuchas?"), (60, "¿Me escuchas?"))), [])
+        self.assertEqual(asyncio.run(probar((0, "¿Me escuchas?"), (6, "Ya voy para allá."))), [])
+        self.assertEqual(asyncio.run(probar((0, "¿Me escuchas?"), (6, "¿Me escuchas?"), llamada=True)), [])  # se lo dice a quien lo llamó
+        self.assertEqual(asyncio.run(probar((0, "¿Me escuchas?"), (6, "¿Me escuchas?"), suya=False)), [])
 
     def test_un_aviso_suena_y_no_deja_el_microfono_atento(self):
         with self.web, self.conectar(servidor.ORIGEN) as ws:

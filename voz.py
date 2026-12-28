@@ -34,6 +34,9 @@ def _silencio() -> bytes:
     return memoria.getvalue()
 
 
+CEDE = 15 * 60  # segundos: lo más que se aguanta una respuesta porque le están hablando
+
+
 class Voz:
     def __init__(self, enviar):
         self.enviar = enviar      # corrutina que manda un dict a la interfaz
@@ -46,6 +49,7 @@ class Voz:
         self._a_la_vez = asyncio.Semaphore(4)  # Fish Audio acepta cinco
         self.turno = 0            # cambia al callar; la interfaz descarta audio de turnos viejos
         self._suena_hasta = 0.0   # cuándo termina de sonar lo ya enviado
+        self.espera = lambda: False  # () -> bool: le están hablando, y contestar ahora sería interrumpir
         self.faltan = 0           # frases de este turno que aún no tienen audio
         self._resto = ""
         self._animo = ""          # con cuál va diciendo esta respuesta
@@ -63,6 +67,9 @@ class Voz:
             turno, texto, animo, gesto, adelanto = await self._cola.get()
             if turno == self.turno:
                 listo = await (adelanto or self._audio(texto, animo))
+                limite = time.monotonic() + CEDE
+                while self.espera() and turno == self.turno and time.monotonic() < limite:
+                    await asyncio.sleep(0.1)
                 if turno != self.turno:
                     continue
                 audio, dura, labios = listo
