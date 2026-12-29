@@ -125,6 +125,7 @@ flowchart TB
 - **Es rápida.** Empieza a entenderte antes de que termine el silencio, y las órdenes simples no pasan por Claude.
 - **Desconfía de lo que lee.** Un correo o una página pueden traer instrucciones de otra persona. Después de leer algo ajeno, pregunta más.
 - **Comprueba lo que aprende.** Si el oído entrenado con tu voz no te entiende mejor que el original, no lo usa.
+- **Reparte el trabajo.** Te oye y te contesta Claude Opus. Leer varios archivos, investigar a fondo o una tarea de muchos pasos se lo pasa a modelos más pequeños (Haiku y Sonnet), que gastan mucho menos, y ella revisa lo que traen.
 - **Las cuentas son cuentas.** Una dosis por kilo o un porcentaje los calcula un programa en una caja cerrada, no el modelo de memoria.
 
 Está hecha con Python, PySide6, Starlette, ONNX Runtime, three.js y el Claude Agent SDK. Qué hace cada archivo está en una tabla de [LEEME.md](LEEME.md).

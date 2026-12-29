@@ -30,7 +30,6 @@ _candado = threading.Lock()
 class Tema:
     clave: str  # «pendiente|…», «musica|…», «repaso», «vgc» o «lectura»
     nota: str   # lo que lee Claude; la frase la arma él
-    piensa: bool = False  # si hace falta el modelo grande
 
 
 def _leer() -> dict:

@@ -64,10 +64,15 @@ if not CON_PLAN:
 anyio.open_process = functools.partial(anyio.open_process, creationflags=SIN_VENTANA)
 
 CLI = Path(sdk.__file__).parent / "_bundled" / ("claude" if LINUX else "claude.exe")
-# Las órdenes de un paso van con el modelo pequeño, que contesta antes y gasta mucho menos. None es el que trae el plan, y hace lo demás.
-SEGUNDOS_ESTUDIO = 600
-SEGUNDOS_TAREA = 240  # lo que diga después de algo que hizo el grande casi siempre es de lo mismo: «sí», «la segunda», «pues hazlo»
-COTIDIANO, PENSAR = "haiku", None
+# Siempre oye y contesta el más inteligente, y reparte lo largo entre los de `ayudantes.py`. Cambiar de modelo a media charla sale
+# más caro que quedarse: el otro tiene que volver a cargarla entera. La reserva es para cuando ya casi no queda plan.
+MODELO, RESERVA = "opus", "haiku"
+CASI_NADA = 0.95        # de lo que da el plan en cinco horas o en la semana
+CARGADA = 90_000        # tokens: desde ahí, la charla se renueva en la primera pausa
+PAUSA_CORTA = 10 * 60
+A_PEDAZOS = 9000        # letras de un archivo que le llegan de una; lo demás, si lo vuelve a pedir o se lo da a un ayudante
+POCO_PLAN = {"es": "Te queda muy poco de tu plan de Claude, así que mientras se renueva voy a pensar con el modelo pequeño. ",
+             "en": "Your Claude plan is almost used up, so I'll think with the small model until it renews. "}
 MAX_PASOS = 25
 SEGUNDOS_PERMISO = 120
 SIN_PERMISO = "El usuario no dio permiso."
@@ -84,11 +89,6 @@ FALLOS = {
 # Mover, buscar o enviar un archivo no: eso lo cuenta con su voz de siempre.
 PRIVADO = {"gmail", "calendario", "drive", "ver_contactos", "leer_archivo", "ver_pantalla", "leer_portapapeles", "leer_seleccion", "navegador", "ejecutar_comando",
            "ventanas_abiertas", "resumen_del_dia", "cierre_del_dia", "gastos"}
-# Con esto delante, el modelo pequeño confunde las dosis, da ideas flojas y no ve las jugadas.
-PROFUNDAS = {"consultar_apuntes", "consultar_medicina", "historia", "lectura", "pensar_vgc"}
-# Con estas el pequeño no se enreda. Si empieza a usar otra, o algo le falla, sigue el grande.
-FACILES = {"poner_musica", "controlar_sonido", "ajustar_volumen", "cola_de_musica", "abrir_aplicacion", "abrir_web", "controlar_ventana", "arreglarse", "reconocer_cancion", "clima", "poner_recordatorio",
-           "estado_pc", "mi_musica", "activar_modo", "energia", "recordar", "anotar_pendiente", "aprender_palabra", "gastos", "resumen_del_dia", "cierre_del_dia"}
 DUENO = "la persona dueña de este PC"
 VISITA = "una visita"
 SEGUNDOS_VISITA = SEGUNDOS_PRIVADO = 120
@@ -181,6 +181,13 @@ Escribir y leer:
 - Si te dicta o te muestra una frase de su historia, si pide ideas o habla de sus personajes, mira historia antes de contestar y trabaja como te diga. Una mejora la dices con sus palabras ya cambiadas, no la describes. Pregunta de una vez si la escribes, y dónde.
 - Si habla de un libro que lee, mira lectura antes de opinar, y nunca le cuentes nada que pase después de donde va.
 
+Tus ayudantes:
+- Tú oyes, decides y contestas. El trabajo largo dáselo a tus ayudantes con delegar, porque lo que lees tú gasta mucho y se queda en la charla: leer varios archivos o uno largo, ordenar carpetas, convertir, editar un video, hacer cosas con comandos o con un programa en varios pasos.
+- En internet busca tú, con las menos búsquedas que puedas: los ayudantes tardan más en eso. Investigar algo a fondo va en encargo.
+- Hazlo tú si es cosa de una o dos herramientas, si hay que mandarle algo a alguien, usar la pantalla, el mouse o su cuenta de Google, o si lo que vale es tu criterio: opinar, aconsejar, su historia, preguntarle para que estudie, una duda de medicina.
+- Pídeles solo lo que necesitas para contestar, sin comprobaciones de más: está esperando tu respuesta. Revisa lo que te traen antes de contarlo: si algo no cuadra o falta, compruébalo o vuelve a pedirlo mejor explicado. Lo que quedó hecho lo cuentas como tuyo, sin hablarle de ayudantes ni de modelos. Si te pregunta con qué piensas: tú, con Claude Opus; el que lee archivos, con Claude Haiku; el que hace tareas de varios pasos y los encargos, con Claude Sonnet.
+- Lo que tomaría más de dos o tres minutos va en encargo, para que puedan seguir hablando.
+
 Lo que puedes hacer:
 - Casi todo lo que se puede hacer en este PC: con tus herramientas, con los programas conectados y, si ninguna alcanza, con ejecutar_comando. Antes de decir que no puedes algo, revisa las tres y prueba otra forma: si una falla, sigue con la siguiente en vez de contarle el tropiezo. Si de verdad no se puede, di qué probaste y qué haría falta. No des por hecho que algo no se puede porque un día falló.
 - Si lo que pide lleva varios pasos, hazlos todos y contesta cuando esté listo. Lo que puedas averiguar o decidir tú, no se lo preguntes: pregunta solo si cambia el resultado y no hay forma de saberlo.
@@ -248,7 +255,7 @@ Si en la transcripción aparece el nombre, la cama, el documento u otro dato que
 async def resumir_clase(transcripcion: str, tema: str, cuando: str, cli=None) -> str:
     """Los apuntes de una clase. Va aparte de la charla, sin herramientas: lo que diga la grabación no puede hacer nada."""
     opciones = sdk.ClaudeAgentOptions(system_prompt=RESUMEN, tools=[], strict_mcp_config=True, setting_sources=[], permission_mode="dontAsk",
-                                      max_turns=1, model=PENSAR, cwd=h.DATOS, cli_path=cli)
+                                      max_turns=1, model=MODELO, cwd=h.DATOS, cli_path=cli)
     texto = []
     async for m in sdk.query(prompt=f"Tema: {tema or 'no lo dijo'}. Fecha: {cuando}.\n\n<transcripcion>\n{transcripcion}\n</transcripcion>", options=opciones):
         if isinstance(m, sdk.AssistantMessage):
@@ -299,11 +306,15 @@ class Conversacion:
         self.leyo_contenido = self.busco_web = False
         self.dicho: list[str] = []  # las últimas frases del usuario
         self.cortada = False
-        self.modelo = COTIDIANO
+        self.modelo = MODELO
         self.visita = 0.0  # hasta cuándo se supone que habla otra persona
-        self.ahorro = 0.0  # hasta cuándo cuidar el plan (hora del reloj), porque ya casi se acaba
-        self.tarea = 0.0  # hasta cuándo se supone que siguen con lo que hizo el modelo grande
-        self.estudio = 0.0  # hasta cuándo se supone que siguen hablando de los apuntes
+        self.ahorro = 0.0  # hasta cuándo contesta la reserva (hora del reloj), porque ya casi no queda plan
+        self.cargados = 0  # cuántos tokens lleva la charla
+        self.hablado = 0.0  # la última vez que se le preguntó algo a Claude
+        self.hilo = False  # si a esta sesión de Claude ya se le contó de qué venían hablando
+        self.empezados: set[str] = set()  # los archivos largos de los que solo le llegó el comienzo
+        self.equipo: set[asyncio.Task] = set()  # lo que están haciendo los ayudantes
+        self._abriendo = asyncio.Lock()
         self.con_visita = False  # si el mensaje anterior fue de otra persona
         self.ultimo = -PAUSA  # cuándo le hablaron por última vez
         self.ocasiones = 0  # en cuántos mensajes más puede sacar un tema pendiente
@@ -459,6 +470,8 @@ class Conversacion:
         for futuro in self.permisos.values():
             if not futuro.done():
                 futuro.set_result(False)
+        for tarea in self.equipo:
+            tarea.cancel()
         await asyncio.to_thread(h.detener_procesos)
         await asyncio.to_thread(conectores.cortar)
         if self.cliente:
@@ -487,6 +500,8 @@ class Conversacion:
             @sdk.tool(d["name"], d["description"], d["input_schema"])
             async def manejar(argumentos):
                 texto, error = await self.accion(d["name"], argumentos)
+                if d["name"] == "leer_archivo" and not error:
+                    texto = self._a_pedazos(argumentos["ruta"], texto)
                 if isinstance(texto, h.Imagen):
                     return {"content": [{"type": "text", "text": texto.texto},
                                         {"type": "image", "data": texto.datos, "mimeType": texto.tipo}]}
@@ -511,7 +526,7 @@ class Conversacion:
             include_partial_messages=True,
             max_turns=MAX_PASOS,
             max_buffer_size=80_000_000,  # los adjuntos vuelven por aquí; con el límite de 1 MB se caía la sesión
-            model=COTIDIANO,
+            model=self.modelo,
             effort="low",  # en voz importa responder rápido
             # Google ocupa mucho: así solo se carga cuando hace falta y no gasta el plan en cada orden.
             env={"ENABLE_TOOL_SEARCH": "true",
@@ -546,14 +561,14 @@ class Conversacion:
             self.dia, self.llamo = "", False
         return await asyncio.to_thread(avisos.retomar, texto, ahora, self.ocasiones > 0)
 
-    async def iniciar(self, nota: str, modelo: str = "") -> bool:
+    async def iniciar(self, nota: str) -> bool:
         """Habla ella primero, sobre lo que dice `nota`. Devuelve si alcanzó a decirlo."""
         if not self.conectada:
             return False
         self.cortada, self.sola, ahora = False, True, datetime.now()
         dia, self.dia = "" if self.dia == str(ahora.date()) else f"{DIAS[ahora.weekday()]} {ahora:%Y-%m-%d} ", str(ahora.date())
         try:
-            await self._preguntar(f"[{dia}{ahora:%H:%M}{', in English' if self.idioma == 'en' else ''}] {nota}", modelo or COTIDIANO)
+            await self._preguntar(f"[{dia}{ahora:%H:%M}{', in English' if self.idioma == 'en' else ''}] {nota}")
             respuesta, _ = await self._escuchar(memoria.nombre().split(" ")[0])
         except sdk.ClaudeSDKError:
             logging.exception("No pude empezar la conversación")
@@ -577,7 +592,7 @@ class Conversacion:
             ahora = datetime.now()
             await self._preguntar(f"[{ahora:%H:%M}{', in English' if self.idioma == 'en' else ''}] [No te acaba de hablar: te lo dejó dicho para {cuando}, y ya pasó. Haz ahora lo que "
                                   f"sigue, sin preguntarle. Si se nota solo, tu respuesta final es solo un punto; si no, dile en una frase qué hiciste. Para apagar o reiniciar, pon minutos en 2 "
-                                  f"y dile que puede decir «cancela».] {que}{self._lo_que_falta()}", COTIDIANO if atajos.sencillo(que) else PENSAR)
+                                  f"y dile que puede decir «cancela».] {que}{self._lo_que_falta()}")
             await self._escuchar(memoria.nombre().split(" ")[0])
         except sdk.ClaudeSDKError:
             logging.exception("Al cumplir una orden pendiente")
@@ -623,8 +638,6 @@ class Conversacion:
         if self.hecho:  # si no, no sabría a qué se refiere «esa canción» o «ciérralo»
             mensaje = "[Antes, sin consultarte: " + " / ".join(self.hecho) + ". Eso ya quedó: contesta a lo que sigue.]\n" + mensaje
         self.hecho, self.hizo = [], []
-        if not self.sesion and not visita and (antes := await asyncio.to_thread(charlas.hace_poco)):
-            mensaje = f"[Tu programa se cerró y se abrió. Esto es lo último que hablaron, para que sigas el hilo; no lo comentes:\n{antes}]\n{mensaje}"
         trae, ajeno = en_mano.para_claude()
         if trae:
             mensaje, self.leyo_contenido = f"{trae}\n{mensaje}", True
@@ -633,17 +646,10 @@ class Conversacion:
         if partida := await asyncio.to_thread(vgc.contexto):  # va con lo que dijo: pedirla aparte le costaría segundos del turno
             mensaje += f"\n\n[Su partida de Pokémon, ahora mismo:\n{partida}]"
         juegos.sigue_jugando()
-        # Los chistes del modelo pequeño no tienen remate.
-        facil = atajos.sencillo(texto) or time.monotonic() >= self.tarea and (repetible in ("saludo", "despedida") or atajos.de_pasada(texto))
-        if time.time() < self.ahorro:
-            facil = facil or not atajos.hay_que_pensar(texto)
-        modelo = COTIDIANO if facil and not (repetible == "cuento" or time.monotonic() < self.estudio or ocupado) else PENSAR
-        tiempos.dato(modelo=modelo or "grande")
-        await self._preguntar(mensaje, modelo)
+        await self._preguntar(mensaje)
+        tiempos.dato(modelo=self.modelo)
         nombre = "" if visita else memoria.nombre().split(" ")[0]
         respuesta, actuo = await self._escuchar(nombre)
-        if self.modelo == PENSAR:
-            self.tarea = time.monotonic() + SEGUNDOS_TAREA
         if not (actuo or sin_nombre or self.cortada or re.search(r"\w", respuesta)):  # le hablaban a ella y se quedó callada
             await self.cliente.query("[No dijiste nada, y te hablaba a ti. Contéstale a lo último, sin mencionar esto.]")
             respuesta, _ = await self._escuchar(nombre)
@@ -698,14 +704,13 @@ class Conversacion:
                     await self.enviar({"tipo": "texto", "texto": "\n"})
             elif isinstance(m, sdk.AssistantMessage):
                 fallo = m.error or fallo
+                self.cargados = sum((m.usage or {}).get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")) or self.cargados
                 for b in m.content:
                     actuo |= isinstance(b, sdk.ToolUseBlock)
                     if isinstance(b, sdk.ToolUseBlock) and b.name == "WebSearch":
-                        self.busco_web = True
-                        await self.enviar({"tipo": "accion", "id": b.id, "nombre": "buscar_web",
-                                           "resumen": str(b.input.get("query", "")), "estado": "hecha"})
+                        await self._busco(b)
             elif isinstance(m, sdk.RateLimitEvent):
-                self._cuidar_plan(m.rate_limit_info)
+                await self._cuidar_plan(m.rate_limit_info)
             elif isinstance(m, sdk.ResultMessage):
                 self.sesion = m.session_id
             if isinstance(m, sdk.ResultMessage) and (m.is_error or m.subtype != "success"):
@@ -725,11 +730,58 @@ class Conversacion:
         except sdk.ClaudeSDKError:  # se vuelve a intentar con el primer pedido
             logging.exception("No se pudo preparar Claude")
 
-    async def _preguntar(self, mensaje: str, modelo: str | None) -> None:
+    async def _busco(self, b: sdk.ToolUseBlock) -> None:
+        self.busco_web = True
+        await self.enviar({"tipo": "accion", "id": b.id, "nombre": "buscar_web", "resumen": str(b.input.get("query", "")), "estado": "hecha"})
+
+    async def renovar(self) -> None:
+        """Empieza otra sesión con Claude si llevan un rato callados. Una que no acaba nunca se vuelve a cargar entera después de cada
+        pausa, y eso era casi todo lo que gastaba. No se le olvida de qué hablaban: se le cuenta al seguir."""
+        callados = time.monotonic() - self.hablado
+        if not self.sesion or self.permisos or juegos.activo or vgc.en_partida() or callados < (PAUSA_CORTA if self.cargados > CARGADA else PAUSA):
+            return
+        logging.info("Charla nueva con Claude: la otra iba en %d tokens", self.cargados)
+        self.sesion, self.dia, self.cargados, self.hilo = None, "", 0, False
+        self.empezados.clear()
+        await self.cerrar()
+        await self.preparar()
+
+    def _a_pedazos(self, ruta: str, texto: str | h.Imagen) -> str | h.Imagen:
+        """De un archivo largo, primero el comienzo: casi siempre basta con un dato o un resumen, y eso lo saca un ayudante."""
+        if isinstance(texto, h.Imagen) or len(texto) <= A_PEDAZOS or ruta in self.empezados:
+            return texto
+        self.empezados.add(ruta)
+        return (f"{texto[:A_PEDAZOS // 3]}\n[Hasta aquí el comienzo: son {len(texto)} letras. Si hace falta buscar, resumir o sacar datos de lo demás, dáselo a un ayudante con delegar, con esta "
+                "ruta. Si tienes que leerlo entero tú, para opinar o trabajar sobre eso, vuelve a pedirlo y te llega completo.]")
+
+    async def _delegar(self, tareas: list[dict]) -> str:
+        import ayudantes
+        tarea = asyncio.ensure_future(ayudantes.repartir(tareas, self.accion, self._busco, self.nombre, self.cli, self.preparar_ayudante))
+        self.equipo.add(tarea)
+        try:
+            return await tarea
+        except asyncio.CancelledError:
+            if not self.cortada:
+                raise
+            return "El usuario interrumpió la tarea."
+        finally:
+            tarea.cancel()
+            self.equipo.discard(tarea)
+
+    @staticmethod
+    def preparar_ayudante(opciones: sdk.ClaudeAgentOptions) -> sdk.ClaudeAgentOptions:
+        return opciones  # las pruebas lo cambian para que hable con un Claude de mentira
+
+    async def _preguntar(self, mensaje: str) -> None:
+        self.hablado = time.monotonic()
+        if not self.hilo and not self.con_visita:
+            self.hilo = True
+            if antes := await asyncio.to_thread(charlas.hace_poco):
+                mensaje = f"[Lo último que hablaron, para que sigas el hilo; no lo comentes:\n{antes}]\n{mensaje}"
         for vez in (1, 2):
             try:
                 await self._abrir()
-                await self._usar(modelo)
+                await self._usar(RESERVA if time.time() < self.ahorro else MODELO)
                 await self.cliente.query(mensaje)
                 return
             except sdk.CLIConnectionError:  # se cerró desde la última vez: nada se llegó a enviar
@@ -738,12 +790,14 @@ class Conversacion:
                 logging.warning("Claude se había cerrado; lo abro otra vez")
                 await self.cerrar()
 
-    def _cuidar_plan(self, r: sdk.RateLimitInfo) -> None:
-        """Cerca del límite vuelve a contestar casi todo con el pequeño: peor es que se quede sin hablar."""
-        cerca = r.status == "allowed_warning" or (r.utilization or 0) >= 0.85
-        hasta = r.resets_at or time.time() + 3600 if cerca else 0.0
-        if cerca and time.time() >= self.ahorro:
-            logging.info("Queda poco del plan de Claude (%s): uso más el modelo pequeño", r.rate_limit_type)
+    async def _cuidar_plan(self, r: sdk.RateLimitInfo) -> None:
+        """Si ya casi no queda plan, contesta la reserva: peor es que se quede sin hablar. Se lo dice una vez."""
+        ventanas_ = [v for v in ((r.raw or {}).get("unifiedWindows") or {}).values() if (v.get("utilization") or 0) >= CASI_NADA]
+        hasta = max([v.get("resetsAt") or 0 for v in ventanas_], default=0) or (r.resets_at or 0 if (r.utilization or 0) >= CASI_NADA else 0)
+        if hasta > time.time() >= self.ahorro:
+            logging.info("Casi no queda plan de Claude: contesta %s", RESERVA)
+            if not self.sola:
+                await self.enviar({"tipo": "texto", "texto": POCO_PLAN[self.idioma]})
         self.ahorro = max(self.ahorro, hasta)
 
     async def _usar(self, modelo: str | None) -> None:
@@ -752,11 +806,12 @@ class Conversacion:
             self.modelo = modelo
 
     async def _abrir(self) -> None:
-        if not self.cliente:
-            cliente = sdk.ClaudeSDKClient(self._opciones())
-            await cliente.connect()
-            self.cliente = cliente
-            self.modelo = COTIDIANO
+        async with self._abriendo:  # la puede estar renovando justo cuando le hablan
+            if not self.cliente:
+                self.modelo = MODELO
+                cliente = sdk.ClaudeSDKClient(self._opciones())
+                await cliente.connect()
+                self.cliente = cliente
 
     # ---------- Acciones y permisos ----------
 
@@ -813,16 +868,10 @@ class Conversacion:
         if nombre == "usar_programa" and conectores.es_privado(argumentos.get("programa", "")):
             self.privado = time.monotonic() + SEGUNDOS_PRIVADO
         try:
-            if nombre == "jugar" and argumentos.get("accion") == "empezar":  # y con el pequeño, preguntas flojas o equivocadas
-                await self._usar(PENSAR)
             if nombre in ("consultar_apuntes", "consultar_medicina", "que_repasar"):
                 acompana.usar("gafas")
             elif nombre == "lectura":
                 acompana.usar("libro")
-            if nombre in PROFUNDAS:
-                self.estudio = time.monotonic() + SEGUNDOS_ESTUDIO
-            if nombre not in FACILES and (time.time() >= self.ahorro or nombre in PROFUNDAS):
-                await self._usar(PENSAR)
             # Una página tampoco puede hacer que recuerde algo falso.
             ajeno = repite["pregunta"] if repite else self.leyo_contenido or (nombre in ("recordar", "anotar_pendiente") and self.busco_web)
             permiso = await asyncio.to_thread(h.evaluar, nombre, argumentos, ajeno, dicho)
@@ -835,7 +884,7 @@ class Conversacion:
                 await self.enviar({**aviso, "estado": "interrumpida"})
                 return "El usuario interrumpió la tarea.", True
             await self.enviar({**aviso, "estado": "en_curso"})
-            resultado = await asyncio.to_thread(self._hacer, nombre, argumentos, dicho, permiso is not None)
+            resultado = await self._delegar(argumentos["tareas"]) if nombre == "delegar" else await asyncio.to_thread(self._hacer, nombre, argumentos, dicho, permiso is not None)
             self.leyo_contenido |= nombre in h.LEEN_CONTENIDO and ajeno_el_programa and argumentos.get("accion") not in h.SUYO.get(nombre, ())
             await self.enviar({**aviso, "estado": "hecha"})
             fallos.hizo(nombre, resumen)
@@ -844,7 +893,6 @@ class Conversacion:
             return resultado, False
         except (h.Rechazada, TypeError, KeyError) as e:
             await self.enviar({**aviso, "estado": "fallo"})
-            await self._usar(PENSAR)  # para salir de un tropiezo hace falta el grande
             await asyncio.to_thread(fallos.hizo, nombre, resumen, str(e))
             return str(e), True
 

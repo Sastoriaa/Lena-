@@ -2,7 +2,6 @@
 
 import json
 import tempfile
-import time
 import unittest
 import zipfile
 from datetime import date, datetime, timedelta
@@ -10,10 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import pruebas.test_asistente as base  # primero: cambia de carpeta los datos
-import atajos
-import avisos
 import catalogo
-import cerebro
 import charlas
 import gustos
 import herramientas as h
@@ -223,17 +219,6 @@ class CorreoQueEspera(unittest.TestCase):
             self.pide()
 
 
-class QuienPiensa(unittest.TestCase):
-    def test_lo_sencillo_y_lo_que_no(self):
-        for t in ("para la música un momento", "súbele", "abre word", "bájale un poquito la música", "¿qué hora es?"):
-            self.assertTrue(atajos.sencillo(t), t)
-        for t in ("Pues haz lo de la playlist.", "Pon la que cantaba Kendrick con Rihanna", "cierra eso y luego abre Zen", "para, me refiero a mi firma, no Ferro",
-                  "¿puedes crear una playlist con mis gustos?", "avísame cuando llegue el correo", "no, esa no"):
-            self.assertFalse(atajos.sencillo(t) or atajos.de_pasada(t), t)
-        for t in ("hola lena", "gracias", "hoy estuve todo el día en el hospital"):
-            self.assertTrue(atajos.de_pasada(t), t)
-
-
 class NoPierdeElHilo(base.ConClaude):
     def setUp(self):
         for f in charlas.CARPETA.glob("*.jsonl"):
@@ -257,33 +242,6 @@ class NoPierdeElHilo(base.ConClaude):
         charlas.anotar("lo de anoche", "", ahora=ahora - timedelta(hours=2))
         charlas.anotar("lo de ahora", "claro", ahora=ahora)
         self.assertEqual(charlas.hace_poco(ahora), "23:00 Dijo: lo de anoche\n01:00 Dijo: lo de ahora / Contestaste: claro")
-
-    async def test_lo_que_sigue_lo_contesta_el_mismo_modelo_y_cuida_el_plan(self):
-        self.preparar()
-        usados = []
-
-        async def preguntar(_mensaje, modelo):
-            usados.append(modelo)
-            self.charla.modelo = modelo
-        self.charla._preguntar, self.charla._escuchar = preguntar, mock.AsyncMock(return_value=("listo", False))
-        for t in ("gracias", "arma una lista de rap", "la segunda", "para la música"):
-            await self.charla._claude(t)
-        P, C = cerebro.PENSAR, cerebro.COTIDIANO
-        self.assertEqual(usados, [C, P, P, C])
-        self.charla._cuidar_plan(mock.Mock(status="allowed_warning", utilization=0.9, resets_at=time.time() + 600, rate_limit_type="five_hour"))
-        usados.clear()
-        for t in ("arma una lista de rap", "explícame por qué pasa eso"):
-            await self.charla._claude(t)
-        self.assertEqual(usados, [C, P])
-
-    async def test_si_se_enreda_sigue_el_grande(self):
-        self.preparar()
-        self.charla._usar = mock.AsyncMock()
-        with mock.patch.object(h, "ejecutar", return_value="Hecho."):
-            await self.charla.accion("clima", {"dia": "hoy"})
-            self.charla._usar.assert_not_awaited()
-            await self.charla.accion("listar_carpeta", {"ruta": "Descargas"})
-        self.charla._usar.assert_awaited_with(cerebro.PENSAR)
 
 
 if __name__ == "__main__":

@@ -110,7 +110,7 @@ AJUSTES = DATOS / "ajustes.json"
 
 
 # Lo que tarda, y lo que dice si a los tantos segundos todavía no tiene qué contestar. Son cortas y siempre las mismas: su audio queda guardado.
-LENTAS = cerebro.PROFUNDAS | {"buscar_web", "gmail", "calendario", "drive", "leer_archivo", "ver_pantalla", "resumen_del_dia"}
+LENTAS = {"consultar_apuntes", "consultar_medicina", "historia", "lectura", "pensar_vgc", "delegar", "buscar_web", "gmail", "calendario", "drive", "leer_archivo", "ver_pantalla", "resumen_del_dia"}
 DEMORA, YA_VA = 2.5, {"es": "Déjame ver.", "en": "Let me see."}
 
 
@@ -703,7 +703,7 @@ class Asistente:
         if que in ("turno", "empieza"):
             self.atencion.atender()
         elif que == "fin" and (nota := vgc.al_terminar()) and not self.ciclo.is_closed():
-            self.ciclo.call_soon_threadsafe(self.pedidos.put_nowait, iniciativa.Tema("vgc", nota, True))
+            self.ciclo.call_soon_threadsafe(self.pedidos.put_nowait, iniciativa.Tema("vgc", nota))
 
     async def reaccionar(self, r: reacciones.Reaccion) -> None:
         """Un gesto y, si acaso, unas palabras en pantalla. Nunca en voz alta."""
@@ -772,6 +772,8 @@ class Asistente:
             except Exception:
                 logging.exception("Órdenes para después")
             try:
+                if not self.ocupada and self.pedidos.empty():
+                    await self.charla.renovar()
                 await asyncio.to_thread(TOCADISCOS.descansar)
                 await asyncio.to_thread(NUCLEAR.cuidar)
                 if time.monotonic() > self._otra_lista and await asyncio.to_thread(self._leer_contactos):
@@ -960,7 +962,7 @@ class Asistente:
                         self.voz.volumen, self.dijo, self.espera_algo = 1.0, "", True  # nadie está esperando una respuesta
                         await self.charla.cumplir(pedido.cuando, pedido.que)
                     elif isinstance(pedido, iniciativa.Tema):
-                        if await self.charla.iniciar(pedido.nota, cerebro.PENSAR if pedido.piensa else ""):
+                        if await self.charla.iniciar(pedido.nota):
                             await asyncio.to_thread(iniciativa.se_dijo, pedido)
                     else:
                         await self.charla.responder(*pedido)

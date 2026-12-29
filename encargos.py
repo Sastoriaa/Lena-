@@ -176,7 +176,7 @@ async def hacer(e: Encargo, cambio, cli=None) -> tuple[str, Path | None]:
         system_prompt=f"{INSTRUCCIONES}\n\nProgramas conectados:\n{conectores.resumen() or 'ninguno'}", tools=["WebSearch", "WebFetch"], allowed_tools=["WebSearch", "WebFetch", *(f"mcp__pc__{n}" for n in (*PUEDE, "leer_pdf"))],
         mcp_servers={"pc": sdk.create_sdk_mcp_server("pc", tools=[*(crear(d) for d in suyas), del_pdf])}, strict_mcp_config=True, setting_sources=[],
         hooks={"PreToolUse": [sdk.HookMatcher(matcher=".*", hooks=[antes], timeout=60, on_failure="block")]}, permission_mode="dontAsk", max_turns=MAX_PASOS,
-        effort="medium", max_buffer_size=80_000_000, extra_args={"no-session-persistence": None}, cwd=h.DATOS, cli_path=cli)
+        model="sonnet", effort="medium", max_buffer_size=80_000_000, extra_args={"no-session-persistence": None}, cwd=h.DATOS, cli_path=cli)
     from cerebro import FALLOS  # a esta altura ya está cargado, y él carga este
     texto = ""
     try:

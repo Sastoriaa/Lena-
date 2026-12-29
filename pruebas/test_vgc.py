@@ -222,8 +222,8 @@ class VgcConLena(unittest.TestCase):
                 pass
             c = cerebro.Conversacion(nada, "Lena", True)
 
-            async def preguntar(m, modelo):
-                enviados.append((m, modelo))
+            async def preguntar(m):
+                enviados.append(m)
 
             async def escuchar(_):
                 return "Dale.", False
@@ -238,10 +238,9 @@ class VgcConLena(unittest.TestCase):
         self.mirar(PREVIA, EMPIEZA)
         self.assertTrue(atajos.buscar("Pon viento afín"))
         uno, dos = asyncio.run(probar())
-        self.assertIn("Su partida de Pokémon, ahora mismo", uno[0])
-        self.assertIn("Turno 1.", uno[0])
-        self.assertNotIn("Su partida", dos[0])
-        self.assertEqual({uno[1], dos[1]}, {cerebro.PENSAR})
+        self.assertIn("Su partida de Pokémon, ahora mismo", uno)
+        self.assertIn("Turno 1.", uno)
+        self.assertNotIn("Su partida", dos)
 
     def test_el_oido_espera_los_nombres_de_la_partida(self):
         import vocabulario

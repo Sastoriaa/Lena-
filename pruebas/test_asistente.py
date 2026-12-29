@@ -1902,17 +1902,6 @@ class Apuntes(unittest.TestCase):
         self.assertEqual(apuntes.lista(), [])
         self.assertTrue(nota.exists())
 
-    def test_las_dosis_las_lee_el_modelo_grande(self):
-        async def probar():
-            async def enviar(_):
-                pass
-            c = cerebro.Conversacion(enviar, "Lena", True)
-            c.cliente = mock.AsyncMock()
-            await c.accion("consultar_apuntes", {"busqueda": "dengue"})
-            c.cliente.set_model.assert_awaited_once_with(cerebro.PENSAR)
-            self.assertGreater(c.estudio, 0)
-        asyncio.run(probar())
-
     def test_separa_bien_los_apartados(self):
         relleno = "Texto del tema con lo que hay que saber para la ronda y para el examen final."
         trozos = apuntes._trozos(["BLOQUE II. RESPIRATORIO\n1.1. Definición\n2.1. Definición",
@@ -3165,9 +3154,6 @@ class Atajos(unittest.TestCase):
                       "qué hora es en Tokio", "pon el volumen al doble", "sube el archivo a drive", "para qué sirve esto",
                       "más o menos", "haz clic en el primer video", "haz clic en eso", "haz clic en guardar y cierra la ventana", "quítate esa idea", "abre Discord y dile a Juan que ya voy", "quita la última línea de mi nota"):
             self.assertIsNone(atajos.buscar(frase), frase)
-        self.assertTrue(atajos.hay_que_pensar("explícame por qué falla esto"))
-        self.assertTrue(atajos.hay_que_pensar("haz clic en el primer video"))
-        self.assertFalse(atajos.hay_que_pensar("tengo correos sin leer"))
 
 
 class VozNube(unittest.IsolatedAsyncioTestCase):

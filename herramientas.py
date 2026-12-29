@@ -645,6 +645,10 @@ def mas_escuchado(accion: str, archivo: str, desde: str, hasta: str, cuantas: in
     return oidas.mas_escuchado(accion, ruta_permitida(archivo) if archivo.strip() else None, desde.strip(), hasta.strip(), cuantas, artista, lista, grupos, cada)
 
 
+def delegar(tareas: list[dict]) -> str:
+    raise Rechazada("Aquí no hay ayudantes.")  # la charla los pone: ayudantes.py
+
+
 VOLUMEN = ("silenciar", "bajar_volumen", "subir_volumen")
 _AL_REVES = {"pausar": "reanudar", "reanudar": "pausar", "siguiente": "anterior", "anterior": "siguiente", "pausar_video": "seguir_video",
              "seguir_video": "pausar_video"}
@@ -945,6 +949,12 @@ DEFINICIONES = [
          "archivo», «estos» o «lo que tengo seleccionado»."),
     _def(listar_carpeta, "Muestra el contenido de una carpeta.", ruta=_RUTA),
     _def(leer_archivo, "Lee un archivo de texto, PDF, Word, Excel o PowerPoint, o mira una imagen.", ruta=_RUTA),
+    _def(delegar, "Le pasa trabajo a tus ayudantes, que gastan muchísimo menos que tú, y te trae lo que encontraron o hicieron. Es para leer o buscar en varios archivos o en uno largo, "
+         "y para tareas de varios pasos con archivos, programas o comandos. No oyeron la charla ni ven la pantalla.",
+         tareas={"type": "array", "description": "De una a cuatro, que se hacen a la vez: sepáralas solo si ninguna depende de otra", "items": {"type": "object", "properties": {
+             "que": {"type": "string", "description": "El encargo completo, que se entienda solo: qué hacer, con qué archivos o rutas, qué debe devolver y qué no debe tocar"},
+             "nivel": {"type": "string", "enum": ["facil", "medio"], "description": "facil: buscar, leer, resumir, sacar datos; solo mira. medio: cambiar o crear algo, usar programas, o varios pasos que dependen uno del otro"}},
+             "required": ["que", "nivel"], "additionalProperties": False}}),
     _def(consultar_apuntes, "Busca en los apuntes de estudio de quien te habla y devuelve los apartados con su página. Repite con "
          "otras palabras si lo que llega no responde.",
          busqueda="Términos técnicos del tema y de lo que se pregunta, con el nombre completo y la sigla: "

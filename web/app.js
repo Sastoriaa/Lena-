@@ -29,7 +29,7 @@ const ACCIONES = {
   guardar_contacto: "Guardar un contacto", ver_contactos: "Ver los contactos",
   gmail: "Gmail", calendario: "Calendario", drive: "Drive",
   copiar_archivo: "Copiar un archivo", crear_carpeta: "Crear una carpeta",
-  arreglarse: "Cambiar cómo se ve", ejecutar_comando: "Ejecutar un comando", truco: "Un truco suyo", programas: "Ver qué programas tiene", usar_programa: "Usar otro programa", buscar_web: "Buscar en internet",
+  arreglarse: "Cambiar cómo se ve", ejecutar_comando: "Ejecutar un comando", truco: "Un truco suyo", programas: "Ver qué programas tiene", delegar: "Pasárselo a un ayudante", usar_programa: "Usar otro programa", buscar_web: "Buscar en internet",
 };
 const ESTADOS = { espera: "Espera tu permiso", en_curso: "En curso", hecha: "Hecho", negada: "No permitido",
                   fallo: "No se pudo", interrumpida: "Interrumpido" };

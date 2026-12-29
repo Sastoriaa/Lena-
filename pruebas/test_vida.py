@@ -211,7 +211,7 @@ class BuenasNoches(unittest.TestCase):
                 pass
             c = cerebro.Conversacion(enviar, "Lena", True)
 
-            async def preguntar(m, _modelo):
+            async def preguntar(m):
                 enviados.append(m)
 
             async def escuchar(_):
@@ -409,8 +409,8 @@ class PacienteYProfesor(unittest.TestCase):
                 pass
             c = cerebro.Conversacion(nada, "Lena", True)
 
-            async def preguntar(m, modelo):
-                enviados.append((m, modelo))
+            async def preguntar(m):
+                enviados.append(m)
 
             async def escuchar(_):
                 return "Buenas.", False
@@ -418,10 +418,9 @@ class PacienteYProfesor(unittest.TestCase):
             juegos.jugar("empezar", "paciente", "", "", "")
             await c.responder("Buenos días, soy el doctor")
             return enviados[0]
-        mensaje, modelo = asyncio.run(probar())
+        mensaje = asyncio.run(probar())
         self.assertNotIn("Estilo", mensaje)
         self.assertNotIn("resumen_del_dia", mensaje)
-        self.assertEqual(modelo, cerebro.PENSAR)
 
 
 if __name__ == "__main__":
