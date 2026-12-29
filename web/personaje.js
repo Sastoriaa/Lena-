@@ -702,7 +702,7 @@ export async function crearPersonaje(lienzo, labios) {
         if (formas[n]) formas[n].forEach(([malla, k]) => { malla.morphTargetInfluences[k] = caras[n] * (n.startsWith("MTH") ? 1 - 0.5 * boca : 1); });
         else if (n !== "ojos" && n !== "bostezo") expresiones.setValue(n, caras[n]);
       }
-      const dice = estado === "hablando" ? labios() : [];
+      const dice = estado === "hablando" ? labios(Math.min(0.15, Math.max(0, tarda - CUADRO) / 1000)) : [];
       ["aa", "ih", "ou", "ee", "oh"].forEach((n, i) => {
         vocales[i] = acercar(vocales[i], dice[i] ?? 0, 70, dt); // boca.py ya las trae suavizadas
         expresiones.setValue(n, Math.max(vocales[i], n === "aa" ? caras.bostezo : 0));
@@ -739,11 +739,16 @@ export async function crearPersonaje(lienzo, labios) {
   }
 
   let antes = performance.now(), quietud = false, pedido = 0;
+  let tarda = CUADRO, hablado = null; // lo que tarda cada dibujo, y la cuenta de los que hizo mientras habla
   function cuadro(ahora) {
     pedido = requestAnimationFrame(cuadro);
     const paso = ahora - antes;
     if (paso < CUADRO * (postura === "dormida" ? 2 : 1) - 2) return; // dormida se mueve poco: gasta la mitad
     antes = ahora;
+    tarda += (Math.min(paso, 300) - tarda) * 0.15;
+    if (estado !== "hablando") hablado = null;
+    else if (hablado) [hablado.n, hablado.peor] = [hablado.n + 1, Math.max(hablado.peor, paso)];
+    else hablado = { n: 0, desde: ahora, peor: 0 };
     animar(Math.min(paso / 1000, 0.1), ahora / 1000);
     render.render(escena, camara);
   }
@@ -767,6 +772,11 @@ export async function crearPersonaje(lienzo, labios) {
       quietud = si;
       cancelAnimationFrame(pedido);
       if (!si) { antes = performance.now(); pedido = requestAnimationFrame(cuadro); }
+    },
+    // Cómo se dibujó mientras hablaba: por segundo, y los milisegundos del que más tardó. Nada si habló muy poco.
+    fluidez() {
+      const s = hablado ? (antes - hablado.desde) / 1000 : 0;
+      return s > 1.5 ? { porSegundo: Math.round(hablado.n / s), peor: Math.round(hablado.peor) } : null;
     },
     // Algo acaba de aparecer ahí, en puntos de la página, aunque quede fuera de ella.
     mirarA(x, y) { if (libreDe() && !punto) fijarse(x, y, 1.6); },

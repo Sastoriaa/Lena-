@@ -118,6 +118,12 @@ def _hallar(donde: str, ventana: int, tapada: bool = False) -> tuple[int, Cosa]:
         time.sleep(0.7)  # los navegadores no preparan los nombres hasta que alguien los pide
 
 
+def esta_a_la_vista(donde: str, ventana: int | None = None) -> None:
+    """Falla con NoEsta si todavía no se ve ahí."""
+    suya = escritorio.del_usuario()
+    _hallar(donde, ventana or suya, bool(ventana) and ventana != suya)
+
+
 def _buscar(donde: str) -> tuple[int, int, str, tuple[int, Cosa]]:
     ventana = escritorio.del_usuario()
     v, c = _hallar(donde, ventana)

@@ -1,0 +1,9 @@
+{"nombre": "Preparar artículos", "para": "dejar un artículo, guía o capítulo listo para estudiar de una sola vez: resumen en sus notas, audio que lo explica y traducción completa", "tipo": "ordenes",
+ "necesita": ["{programas}/FFmpeg/bin/ffmpeg.exe", "{casa}/.lena/modelos/supertonic/onnx/vector_estimator.onnx"], "comando": ["{python}", "-X", "utf8", "{aqui}/estudio.py", "{lena}"],
+ "segundos": 120, "internet": true, "ajeno": false, "privado": false, "libres": ["*"], "leen": ["como_va"],
+ "consejo": "Es para «prepárame este artículo»: encuentra tú el archivo (lo marcado, lo que te soltó o lo último que descargó). Si solo quiere una de las tres cosas, usa mejor traducir, audiolibros o contéstale tú. Lo resume y lo traduce Claude con su plan, así que gasta: uno a la vez, y nunca con documentos de pacientes. Trabaja por detrás y avisa al terminar: no esperes ni preguntes a cada rato. Queda en Documentos/Para estudiar, y el resumen entra en sus apuntes, así que después le puedes preguntar de ahí.",
+ "acciones": {
+  "empezar": {"dice": "Empieza", "orden": ["empezar", "{archivo}", ["--sin-audio", "{sin_audio}"], ["--sin-traducir", "{sin_traducir}"]],
+   "datos": {"archivo": {"tipo": "archivo", "dice": "PDF, Word, epub o texto"}, "sin_audio": {"tipo": "si_o_no", "opcional": true, "dice": "Si no quiere el audio"}, "sin_traducir": {"tipo": "si_o_no", "opcional": true, "dice": "Si no quiere la traducción, que es lo que más tarda y gasta"}}},
+  "como_va": {"dice": "En qué va", "orden": ["como_va"]},
+  "parar": {"dice": "Lo detiene", "orden": ["parar"]}}}

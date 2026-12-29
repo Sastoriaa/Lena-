@@ -29,6 +29,7 @@ import puestos
 import reglas
 import servidor
 import telegrama
+import trucos
 import tiempos
 import ventanas
 import vuelta
@@ -40,7 +41,7 @@ CLAVE = "123456789:" + "a" * 35
 
 class SinDatosDeVerdad(unittest.TestCase):
     def test_todo_va_a_la_carpeta_de_pruebas(self):
-        for archivo in (fallos.ARCHIVO, tiempos.ARCHIVO, reglas.ARCHIVO, mesas.ARCHIVO, telegrama.CLAVE, telegrama.ESTADO):
+        for archivo in (fallos.ARCHIVO, tiempos.ARCHIVO, reglas.ARCHIVO, mesas.ARCHIVO, telegrama.CLAVE, telegrama.ESTADO, trucos.ARCHIVO):
             self.assertTrue(archivo.is_relative_to(base.FALSOS), archivo)
 
 

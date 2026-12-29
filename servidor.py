@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+import psutil
 import uvicorn
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -100,6 +101,7 @@ INSISTE = 25  # segundos: dos «¿me escuchas?» en este rato son con ella, aunq
 SIN_LEER = 90  # segundos sin leer nada, y se deja lo de aprender su voz
 SIN_SEGUIR = 240  # y con un libro, que da para ir por agua
 COMPLETA, LE_FALTA = 0.82, 2.5  # cuánto debe parecerse para dar por leída una frase, y lo que se le espera si no
+LENTO = 22  # dibujos por segundo; lo normal son 30
 BAJO_LO_HABITUAL = 24  # decibeles; más abajo es ruido del cuarto, ni siquiera un susurro
 ORIGEN = f"http://127.0.0.1:{PUERTO}"
 CSP = (f"default-src 'self'; connect-src 'self' blob: ws://127.0.0.1:{PUERTO}; img-src 'self' blob: data:; "
@@ -1527,7 +1529,10 @@ class Asistente:
                 return  # es la pausa entre dos frases: si atendiera ya, un ruido le cortaría lo que falta
             if m.get("si") is True and not self.hablando:
                 self.hablando_desde = time.monotonic()
+                psutil.cpu_percent()  # desde aquí se cuenta
             self.hablando = m.get("si") is True
+            if isinstance(d := m.get("dibujo"), dict) and type(d.get("porSegundo")) is int and d["porSegundo"] < LENTO:  # la boca se ve a destiempo
+                logging.info("Dibujo lento al hablar: %d por segundo, el peor %s ms, procesador al %.0f %%", d["porSegundo"], d.get("peor"), psutil.cpu_percent())
             if not self.hablando and not self.ocupada and m.get("turno") == self.voz.turno:
                 if self.avisando:  # nadie le estaba hablando: para contestarle hay que nombrarla
                     self.avisando = 0.0

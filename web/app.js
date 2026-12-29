@@ -29,7 +29,7 @@ const ACCIONES = {
   guardar_contacto: "Guardar un contacto", ver_contactos: "Ver los contactos",
   gmail: "Gmail", calendario: "Calendario", drive: "Drive",
   copiar_archivo: "Copiar un archivo", crear_carpeta: "Crear una carpeta",
-  arreglarse: "Cambiar cómo se ve", ejecutar_comando: "Ejecutar un comando", programas: "Ver qué programas tiene", usar_programa: "Usar otro programa", buscar_web: "Buscar en internet",
+  arreglarse: "Cambiar cómo se ve", ejecutar_comando: "Ejecutar un comando", truco: "Un truco suyo", programas: "Ver qué programas tiene", usar_programa: "Usar otro programa", buscar_web: "Buscar en internet",
 };
 const ESTADOS = { espera: "Espera tu permiso", en_curso: "En curso", hecha: "Hecho", negada: "No permitido",
                   fallo: "No se pudo", interrumpida: "Interrumpido" };
@@ -61,9 +61,10 @@ salida.connect(audio.destination);
 let fuentes = [], finAudio = 0, cadena = Promise.resolve();
 
 // Cuánto hace ahora de cada forma de boca (a, i, u, e, o). La calcula boca.py: 60 momentos por segundo, de 0 a 255.
-function labios() {
+// `atraso`: segundos de más que tarda en verse cada dibujo cuando el PC está muy ocupado.
+function labios(atraso = 0) {
   // Los labios se adelantan un poquito al sonido, y con audífonos inalámbricos el sonido llega más tarde.
-  const t = audio.currentTime - (audio.outputLatency || 0) + 0.04;
+  const t = audio.currentTime - (audio.outputLatency || 0) + 0.04 + atraso;
   const f = fuentes.find((f) => t >= f.empieza && t < f.empieza + f.buffer.duration);
   if (!f) return [0, 0, 0, 0, 0];
   const momento = (t - f.empieza) * 60, i = Math.floor(momento), k = momento - i;
@@ -83,7 +84,7 @@ async function reproducir({ wav, turno: suyo, volumen = 1, animo, gesto, boca })
   fuente.onended = () => {
     fuentes = fuentes.filter((f) => f !== fuente);
     if (!fuentes.length) porToque = false;
-    if (!fuentes.length && suyo === turno) { mandar({ tipo: "hablando", si: false, turno }); actualizar(); }
+    if (!fuentes.length && suyo === turno) { mandar({ tipo: "hablando", si: false, turno, dibujo: personaje?.fluidez() }); actualizar(); }
   };
   finAudio = Math.max(finAudio, audio.currentTime + 0.02);
   fuente.start(fuente.empieza = finAudio);

@@ -11,6 +11,7 @@ import en_mano
 import fallos
 import mesas
 import modos
+import trucos
 from comun import normalizar
 
 _CORTESIA = re.compile(r"^(?:oye|hey|ey|bueno|a ver|por favor|porfa|puedes|podrias|quiero que|necesito que)\s+"
@@ -145,7 +146,7 @@ def buscar(texto: str) -> tuple[str, dict] | None:
     for patron, herramienta, argumentos in _FIJAS:
         if re.fullmatch(patron, t):
             return herramienta, dict(argumentos)
-    if hecho := conectores.frase(t):  # las de los programas conectados
+    if hecho := conectores.frase(t) or trucos.frase(t, texto):  # las de los programas conectados, y lo que aprendió a hacer
         return hecho
     if m := re.fullmatch(r"(?:quita|quitale|apaga|termina|desactiva|sal|salte|salgamos)(?: del?| el)? modo(?: (?:de )?(\w+(?: \w+)?))?", t):
         return ("activar_modo", {"nombre": "normal", "minutos": 0}) if not m[1] or modos.cual(m[1]) else None

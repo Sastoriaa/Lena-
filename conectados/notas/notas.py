@@ -12,15 +12,21 @@ from pathlib import Path
 PROGRAMA = Path(os.environ.get("LOCALAPPDATA", ""), "Programs/Obsidian/Obsidian.exe")
 
 
-def boveda() -> Path:
-    """La carpeta que esa persona abrió por última vez en Obsidian."""
+def la_boveda() -> Path | None:
+    """La carpeta que esa persona abrió por última vez en Obsidian, si ya tiene una."""
     try:
         d = json.loads(Path(os.environ["APPDATA"], "obsidian/obsidian.json").read_text(encoding="utf-8"))
         suyas = sorted(d["vaults"].values(), key=lambda v: v.get("ts", 0), reverse=True)
         return next(Path(v["path"]) for v in suyas if Path(v["path"]).is_dir())
     except (OSError, ValueError, KeyError, StopIteration):
-        subprocess.Popen([PROGRAMA], close_fds=True)
-        sys.exit("Todavía no ha escogido la carpeta de sus notas. Le abrí Obsidian: tiene que crear una bóveda, y con eso ya queda.")
+        return None
+
+
+def boveda() -> Path:
+    if b := la_boveda():
+        return b
+    subprocess.Popen([PROGRAMA], close_fds=True)
+    sys.exit("Todavía no ha escogido la carpeta de sus notas. Le abrí Obsidian: tiene que crear una bóveda, y con eso ya queda.")
 
 
 def llano(t: str) -> str:

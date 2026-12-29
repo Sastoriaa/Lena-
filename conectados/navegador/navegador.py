@@ -1,8 +1,9 @@
 """Un Zen aparte para Lena, sin ventana y con su propia sesión: no toca el de esa persona ni ve sus cuentas.
 
-    navegador.py abrir <url> | mirar | leer | pulsar <ref> <nombre> | escribir <ref> <texto> [--enviar] | elegir <ref> <opción>
+    navegador.py abrir <url> | mirar | leer | pulsar <cuál> <nombre> | escribir <cuál> <texto> [--enviar] | elegir <cuál> <opción>
                  | tecla <cuál> | mover <hacia> | atras | entrar <url> | cerrar
 
+Cuál es el número que sale al mirar (e12) o, para repetir otro día, su tipo y su nombre: button «Buscar».
 Lo maneja agent-browser. Para que use una cuenta, esa persona entra con «entrar», que abre la ventana: Lena no escribe contraseñas ni tarjetas.
 """
 
@@ -20,10 +21,14 @@ from urllib.parse import urlsplit
 
 import psutil
 
+sys.path.append(str(Path(__file__).parent.parent))
+import por_nombre  # noqa: E402
+
 LENA = Path.home() / ".lena"
 MANEJA, PERFIL, PUERTO, LARGO = LENA / "programas/agent-browser/agent-browser.exe", LENA / "navegador", 9337, 14_000
 ZEN = Path(os.environ.get("ProgramFiles", ""), "Zen Browser", "zen.exe")
-SIN_VENTANA, QUIETO = 0x08000000, 600
+SIN_VENTANA, QUIETO, ESPERA = 0x08000000, 600, 10
+RENGLON = re.compile(r'\s*- ([\w-]+)(?: "((?:[^"\\]|\\.)*)")?.*?\bref=(e\d+)[\],]')
 AJUSTES = {
     "browser.startup.page": 0, "browser.sessionstore.resume_from_crash": False, "browser.aboutwelcome.enabled": False, "browser.shell.checkDefaultBrowser": False,
     "zen.welcome-screen.seen": True, "app.update.auto": False, "dom.ipc.processCount": 2, "dom.ipc.processPrelaunch.enabled": False, "signon.rememberSignons": False,
@@ -131,10 +136,25 @@ def mirar() -> str:
     return f"{donde}\n{texto[:LARGO]}" + ("\n[Sigue: usa leer, o mover abajo]" if len(texto) > LARGO else "")
 
 
-def renglon(ref: str) -> str:
-    ref = ref.strip().lstrip("@")
-    hay = next((x for x in pedir("snapshot").splitlines() if f"ref={ref}]" in x or f"ref={ref}," in x), None) if re.fullmatch(r"e\d+", ref) else None
-    return hay or sys.exit("Eso ya no está en la página: mira otra vez.")
+def senalado(cual: str, nombre: str = "") -> tuple[str, str, str, str]:
+    """(número, tipo, nombre, su renglón) de lo que señaló. `nombre`: por si la página cambió sus botones entre tanto y el número ya no existe. Por su nombre, le da tiempo a la página de mostrarlo. En el primer renglón deja dicho cómo señalarlo otro día."""
+    limite = time.time() + ESPERA
+    while True:
+        hay = {m[3]: (m[1], (m[2] or "").replace('\\"', '"'), x.strip()) for x in pedir("snapshot").splitlines() if (m := RENGLON.match(x))}
+        cosas = [(ref, *c[:2]) for ref, c in hay.items()]
+        try:
+            ref = por_nombre.numero(cual) or por_nombre.hallar(cosas, cual)
+            break
+        except LookupError as e:
+            if time.time() > limite:
+                sys.exit(f"{e} Mira cómo está la página.")
+            time.sleep(1)
+    if ref not in hay and len(iguales := [r for r, _, n in cosas if n and llano(n) == llano(nombre)]) == 1:
+        ref = iguales[0]
+    if ref not in hay:
+        sys.exit("Eso ya no está en la página: mira otra vez.")
+    print(json.dumps({"cual": por_nombre.decir(cosas, ref)}, ensure_ascii=False))
+    return ref, *hay[ref]
 
 
 def main() -> None:
@@ -156,21 +176,22 @@ def main() -> None:
         en_internet()
         return print(pedir("get", "text", "body")[:30_000])
     elif orden == "pulsar":
-        hay = renglon(resto[0]).strip()
-        nombre = m[1].replace('\\"', '"') if (m := re.match(r'(?:- )?[\w-]+ "((?:[^"\\]|\\.)*)"', hay)) else "sin nombre"
+        ref, tipo, nombre, _ = senalado(*resto[:2])
+        nombre = nombre or "sin nombre"
         if llano(resto[1]) != llano(nombre):  # completo: de lo que diga depende que se pregunte
-            sys.exit(f"Ese no es «{resto[1]}»: es «{nombre}». {hay[:200]}")
-        pedir("click", "@" + resto[0].lstrip("@"))
+            sys.exit(f"Ese no es «{resto[1]}»: es {tipo} «{nombre}».")
+        pedir("click", "@" + ref)
         time.sleep(1)
     elif orden == "escribir":
-        if SECRETO.search(llano(renglon(resto[0]))):
+        ref, *_, asi = senalado(resto[0])
+        if SECRETO.search(llano(asi)):
             sys.exit("Las contraseñas, los códigos y los datos de pago los escribe esa persona: usa entrar para que lo haga en la ventana.")
-        pedir("fill", "@" + resto[0].lstrip("@"), resto[1])
+        pedir("fill", "@" + ref, resto[1])
         if "--enviar" in resto:
             pedir("press", "Enter")
             time.sleep(1)
     elif orden == "elegir":
-        pedir("select", "@" + resto[0].lstrip("@"), resto[1])
+        pedir("select", "@" + senalado(resto[0])[0], resto[1])
     elif orden == "tecla":
         pedir("press", TECLAS[resto[0]])
     elif orden == "mover":

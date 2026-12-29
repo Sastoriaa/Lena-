@@ -50,6 +50,8 @@ def conectar(hacia: Path = DATOS / "conectados") -> None:
         suyo = hacia / p.name
         if p.is_dir():
             shutil.copytree(p, suyo, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+        elif p.suffix != ".json":
+            shutil.copy2(p, suyo)
         else:
             apagado = leer_json(suyo, {"encendido": True})["encendido"] is False
             escribir_json(suyo, leer_json(p, {}) | ({"encendido": False} if apagado else {}))

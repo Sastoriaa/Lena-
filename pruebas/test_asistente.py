@@ -4512,6 +4512,19 @@ class Servidor(unittest.TestCase):
         self.assertEqual(asyncio.run(probar(1)), (True, False))
         self.assertEqual(asyncio.run(probar(0)), (False, True))
 
+    def test_anota_si_se_dibujo_lento_al_hablar(self):
+        a = self.asistente
+
+        def terminar(**mas):
+            asyncio.run(a.recibir({"tipo": "hablando", "si": True}))
+            asyncio.run(a.recibir({"tipo": "hablando", "si": False, "turno": a.voz.turno, **mas}))
+        with self.assertLogs(level="INFO") as salio:
+            terminar(dibujo={"porSegundo": 14, "peor": 180})
+        self.assertIn("14 por segundo, el peor 180 ms", salio.output[0])
+        with self.assertNoLogs(level="INFO"):
+            for bien in ({}, {"dibujo": None}, {"dibujo": {"porSegundo": 30, "peor": 40}}, {"dibujo": {"porSegundo": "14"}}):
+                terminar(**bien)
+
     def test_paula_solo_se_aparta_al_leer_algo_privado(self):
         a, ahora = self.asistente, time.monotonic()
         for nombre, aparta in (("enviar_whatsapp", False), ("buscar_archivos", False), ("archivos_seleccionados", False),

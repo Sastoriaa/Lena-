@@ -45,7 +45,9 @@ import reglas
 import sistema
 import tiempos
 import trabajos
+import trucos
 import vgc
+import vuelta
 from comun import DIAS, LINUX, SIN_VENTANA
 
 # Con el plan de quien la usa, o con su cuenta de API. La versión pública va con API (la cambia `publicar.py`): Anthropic no deja que un
@@ -68,6 +70,7 @@ COTIDIANO, PENSAR = "haiku", None
 MAX_PASOS = 25
 SEGUNDOS_PERMISO = 120
 SIN_PERMISO = "El usuario no dio permiso."
+LO_NOTA = " El usuario ya lo nota: si no pidió nada más, responde solo con un punto."
 
 FALLOS = {
     "authentication_failed": "Se cerró tu sesión de Claude. Vuelve a conectarla en Ajustes.",
@@ -202,6 +205,7 @@ Al actuar en el PC:
 - Tú avisas por tu cuenta, sin que te lo pidan, de lo que viene en su calendario y de los correos de personas. Si después de un aviso pregunta «¿qué dice?» o «¿dónde es?», búscalo en Gmail o en el calendario. Si era de Outlook, no lo puedes leer: dile que el asunto está en tu ventana y ofrécele abrir Outlook.
 - Con resumen_del_dia, cuenta en tres o cuatro frases lo que importa hoy: primero lo que tiene hora y las tareas que ya tocan, después quién le escribió y al final el clima. Lo que esté vacío, sáltatelo: no digas que no tiene nada de esto ni de aquello, salvo que no haya nada de nada.
 - Si te encarga algo que tomaría muchos minutos («investiga…», «compara a fondo…», «hazme un resumen en Word de guías de…»), usa encargo y sigan con lo demás: no te pongas a hacerlo en la charla.
+- «Apréndete esto como…», «guárdalo como truco» o «la próxima vez que te diga X, haz esto» es truco: guarda los pasos que ya diste, y después los repites de una. Si no dijo nombre, ponle uno corto, como lo pediría. Trucos que ya sabes: {trucos.resumen() or "ninguno todavía"}. Si pide uno con otras palabras, úsalo con hacer.
 - «Cuando pase tal cosa, haz tal otra» es regla. «Guarda esto como tesis» y «abre lo de la tesis», cuando habla de lo que tiene abierto y no de un documento, es mesa.
 - Si se queja de que algo te salió mal, de que le entendiste mal o de que no le hiciste caso, anótalo con anotar_fallo sin anunciarlo, y arréglalo.
 - Si pide un modo que no existe, pregúntale en una frase qué quiere que haga y créalo con guardar_modo. «En modo estudio también abre mis apuntes» es cambiar el que ya hay.
@@ -301,13 +305,15 @@ class Conversacion:
         self.sospechas: list[str] = []  # canciones que pudo haber pedido, por cómo sonó
         self.pistas: tuple[str, list[quiso.Pista]] = "", []  # y en qué frase, qué gente, apps y archivos nombró
         self.hecho: list[str] = []  # lo resuelto sin Claude, para contárselo en el próximo mensaje
+        self.a_medias = ""  # el truco que ya empezó y que Claude tiene que terminar
 
     async def responder(self, texto: str, como: str = "", sin_nombre: bool = False, otras: list[str] = (), sigue: str = "",
                         suya: bool | None = None, encima: bool = False, remoto: bool = False) -> None:
         self.cortada, self.remoto = False, remoto
         visita = suya is False  # lo que diga otra persona no se guarda
         await asyncio.to_thread(fallos.pidio, "" if visita else f"{sigue} {texto}".strip(), () if visita else otras)
-        self.dicho = [*self.dicho[-2:], f"{sigue} {texto}".strip()]
+        self.dicho, self.a_medias = [*self.dicho[-2:], f"{sigue} {texto}".strip()], ""
+        trucos.turno(self.dicho[-1])
         try:
             if self.conectada:
                 self.sospechas, self.pistas = [], ("", [])
@@ -407,6 +413,12 @@ class Conversacion:
             resultado = resultado.removesuffix(mensajes.CUENTALO)
             if not error:
                 await self.enviar({"tipo": "texto", "texto": resultado})
+        elif nombre == "truco":
+            if resultado.startswith(trucos.FALTA):
+                self.a_medias = resultado
+                return False
+            if not error:
+                await self.enviar({"tipo": "quedo", "texto": f"Listo: {argumentos['nombre']}"})
         elif nombre == "usar_programa" and not error:
             if se_ve := conectores.queda(argumentos["programa"], argumentos["accion"]):
                 await self.enviar({"tipo": "quedo", "texto": se_ve})
@@ -545,13 +557,14 @@ class Conversacion:
     async def cumplir(self, cuando: str, que: str) -> None:
         """Pasó lo que esperaba: hace lo que había dejado ordenado, como si se lo acabara de pedir."""
         self.cortada, self.remoto, self.dicho, reglas.en_curso = False, False, [que], que
+        trucos.turno(que)
         try:
             if await self._atajo(que) or not self.conectada:
                 return
             ahora = datetime.now()
             await self._preguntar(f"[{ahora:%H:%M}{', in English' if self.idioma == 'en' else ''}] [No te acaba de hablar: te lo dejó dicho para {cuando}, y ya pasó. Haz ahora lo que "
                                   f"sigue, sin preguntarle. Si se nota solo, tu respuesta final es solo un punto; si no, dile en una frase qué hiciste. Para apagar o reiniciar, pon minutos en 2 "
-                                  f"y dile que puede decir «cancela».] {que}", PENSAR if atajos.hay_que_pensar(que) else COTIDIANO)
+                                  f"y dile que puede decir «cancela».] {que}{self._lo_que_falta()}", PENSAR if atajos.hay_que_pensar(que) else COTIDIANO)
             await self._escuchar(memoria.nombre().split(" ")[0])
         except sdk.ClaudeSDKError:
             logging.exception("Al cumplir una orden pendiente")
@@ -593,7 +606,7 @@ class Conversacion:
             + (f"[Venía diciendo: «{sigue}», y siguió tras una pausa] " if sigue else "") + texto \
             + (f" [También se pudo oír: {' / '.join(f'«{o}»' for o in otras)}]" if otras else "") \
             + (f" [Si pedía una canción, por cómo sonó puede ser: {' / '.join(self.sospechas)}]" if self.sospechas and not visita else "") \
-            + (f" {pistas}" if pistas else "")
+            + (f" {pistas}" if pistas else "") + self._lo_que_falta()
         if self.hecho:  # si no, no sabría a qué se refiere «esa canción» o «ciérralo»
             mensaje = "[Antes, sin consultarte: " + " / ".join(self.hecho) + ". Eso ya quedó: contesta a lo que sigue.]\n" + mensaje
         self.hecho, self.hizo = [], []
@@ -623,6 +636,10 @@ class Conversacion:
         if tema and not self.cortada and avisos.pregunto_por(tema, respuesta):
             self.ocasiones = 0
             await asyncio.to_thread(avisos.quitar_pendiente, tema)
+
+    def _lo_que_falta(self) -> str:
+        falta, self.a_medias = self.a_medias, ""
+        return f"\n\n[Pidió algo que ya sabes hacer, y lo empezaste. {falta}]" if falta else ""
 
     async def _escuchar(self, nombre: str) -> tuple[str, bool]:
         """Va diciendo la respuesta mientras llega. Devuelve lo que dijo y si usó herramientas o falló."""
@@ -714,8 +731,49 @@ class Conversacion:
 
     # ---------- Acciones y permisos ----------
 
-    async def accion(self, nombre: str, argumentos: dict) -> tuple[str | h.Imagen, bool]:
-        """Pide permiso si hace falta, ejecuta y devuelve (resultado, es_error)."""
+    async def _truco(self, a: dict) -> tuple[str, bool]:
+        """Repite paso por paso lo que aprendió. Si uno ya no sale, no adivina: lo que falta le toca a Claude."""
+        try:
+            nombre, pasos, luego = await asyncio.to_thread(trucos.preparar, a["nombre"], a.get("con", ""))
+        except h.Rechazada as e:
+            return str(e), True
+        antes, visto = vuelta.ultimo(), []
+        if self.leyo_contenido and not trucos.lo_pidio(nombre, a.get("con", ""), self.dicho):  # pudo pedirlo lo que leyó: no vale lo que ordenó aquella vez
+            pasos = [p | {"dijo": self.dicho, "pregunta": True} for p in pasos]
+        try:
+            for i, p in enumerate(pasos):
+                try:
+                    await asyncio.to_thread(trucos.esperar, p, trucos.ESPERA if i else 0)
+                    resultado, error = await self.accion(p["hace"], p["con"], p)
+                except h.Rechazada as e:
+                    resultado, error = str(e), True
+                if self.cortada or error and resultado == SIN_PERMISO:
+                    return resultado, True
+                if error:
+                    return trucos.a_medias(nombre, pasos, i, resultado), True
+                if p["lee"] or i == len(pasos) - 1:
+                    visto.append(resultado.removesuffix(LO_NOTA).removesuffix(mensajes.CUENTALO) if isinstance(resultado, str) else resultado)
+        finally:
+            vuelta.reunir(antes, f"el truco «{nombre}»")
+        logging.info("Truco de %d pasos", len(pasos))
+        return trucos.terminado(nombre, luego, visto), False
+
+    def _hacer(self, nombre: str, argumentos: dict, dicho: list[str], pregunto: bool) -> str | h.Imagen:
+        """Lo ejecuta y anota el paso, por si después le pide aprendérselo."""
+        en = trucos.delante(nombre, argumentos)
+        conectores.para_repetir()  # lo que haya quedado de antes en este hilo
+        resultado = h.ejecutar(nombre, argumentos)
+        trucos.anotar(nombre, argumentos, en, conectores.para_repetir(), dicho, pregunto)
+        return resultado
+
+    async def accion(self, nombre: str, argumentos: dict, repite: dict | None = None) -> tuple[str | h.Imagen, bool]:
+        """Pide permiso si hace falta, ejecuta y devuelve (resultado, es_error).
+
+        `repite`: el paso de un truco. Vale lo que ordenó cuando lo aprendió, y lo que se le preguntó esa vez se le pregunta siempre.
+        """
+        if nombre == "truco" and argumentos.get("accion") == "hacer":
+            return await self._truco(argumentos)
+        dicho = repite["dijo"] if repite else self.dicho
         id_ = uuid.uuid4().hex
         resumen = next((", ".join(Path(str(x)).name for x in v) if isinstance(v, list) else str(v) for v in argumentos.values() if v), "")[:120]
         aviso = {"tipo": "accion", "id": id_, "nombre": nombre, "resumen": resumen}
@@ -736,8 +794,8 @@ class Conversacion:
                 self.estudio = time.monotonic() + SEGUNDOS_ESTUDIO
                 await self._usar(PENSAR)
             # Una página tampoco puede hacer que recuerde algo falso.
-            ajeno = self.leyo_contenido or (nombre in ("recordar", "anotar_pendiente") and self.busco_web)
-            permiso = await asyncio.to_thread(h.evaluar, nombre, argumentos, ajeno, self.dicho)
+            ajeno = repite["pregunta"] if repite else self.leyo_contenido or (nombre in ("recordar", "anotar_pendiente") and self.busco_web)
+            permiso = await asyncio.to_thread(h.evaluar, nombre, argumentos, ajeno, dicho)
             if permiso:
                 await self.enviar({**aviso, "estado": "espera"})
                 if not await self._pedir_permiso(id_, permiso) and not self.cortada:
@@ -747,12 +805,12 @@ class Conversacion:
                 await self.enviar({**aviso, "estado": "interrumpida"})
                 return "El usuario interrumpió la tarea.", True
             await self.enviar({**aviso, "estado": "en_curso"})
-            resultado = await asyncio.to_thread(h.ejecutar, nombre, argumentos)
+            resultado = await asyncio.to_thread(self._hacer, nombre, argumentos, dicho, permiso is not None)
             self.leyo_contenido |= nombre in h.LEEN_CONTENIDO and ajeno_el_programa and argumentos.get("accion") not in h.SUYO.get(nombre, ())
             await self.enviar({**aviso, "estado": "hecha"})
             fallos.hizo(nombre, resumen)
             if nombre in h.EVIDENTES and not self.remoto and not resultado.endswith(mensajes.CUENTALO):
-                resultado += " El usuario ya lo nota: si no pidió nada más, responde solo con un punto."
+                resultado += LO_NOTA
             return resultado, False
         except (h.Rechazada, TypeError, KeyError) as e:
             await self.enviar({**aviso, "estado": "fallo"})
@@ -773,6 +831,7 @@ class Conversacion:
         servicio, accion = conexiones.partes(dato["tool_name"])
         if servicio not in conexiones.SERVICIOS:
             return decidir("deny", "Esa conexión no está disponible.")
+        trucos.no_se_repite(f"lo de {conexiones.SERVICIOS[servicio].capitalize()}")
         argumentos, id_ = dato["tool_input"], dato["tool_use_id"]
         self._uso(conexiones.SERVICIOS[servicio])
         aviso = {"tipo": "accion", "id": id_, "nombre": conexiones.SERVICIOS[servicio],

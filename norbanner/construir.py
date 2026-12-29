@@ -42,6 +42,8 @@ def cargo(*orden) -> None:
               # El dlltool que trae Rust pide un ensamblador que no trae: el de LLVM no lo necesita. Y con su enlazador de siempre quedan funciones sueltas.
               "CARGO_ENCODED_RUSTFLAGS": "\x1f".join((f"-Cdlltool={dlltool.as_posix()}", f"-Clinker={LLD.as_posix()}",
                                                       "-Clinker-flavor=ld.lld", "-Clink-self-contained=yes"))}
+    # La gráfica integrada comparte la memoria con el procesador: con todos los núcleos ocupados, aunque sea con calma, Lena se dibuja a saltos.
+    puntos["CARGO_BUILD_JOBS"] = min(4, max(1, (os.cpu_count() or 2) // 4))
     hacer(RUST / "cargo/bin/cargo.exe", *orden, cwd=CODIGO, env=os.environ | {k: str(v) for k, v in puntos.items()}, creationflags=0x4000)  # con calma
 
 

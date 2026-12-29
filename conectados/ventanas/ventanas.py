@@ -1,6 +1,8 @@
 """Maneja un programa abierto desde atrás, con agent-desktop: sin mover el mouse, sin teclado y sin traerlo al frente.
 
-    ventanas.py abiertas | ver <programa> [--todo] | pulsar <ref> <nombre> | escribir <ref> <texto> | elegir <ref> <opción> | marcar <ref> | desmarcar <ref>
+    ventanas.py abiertas | ver <programa> [--todo] | pulsar <cuál> <nombre> | escribir <cuál> <texto> | elegir <cuál> <opción> | marcar <cuál> | desmarcar <cuál>
+
+Cuál es el número que sale al ver (e12) o, para repetir otro día, su tipo y su nombre con el programa: button «Guardar» --en notepad.
 """
 
 import json
@@ -11,8 +13,12 @@ import time
 import unicodedata
 from pathlib import Path
 
+sys.path.append(str(Path(__file__).parent.parent))
+import por_nombre  # noqa: E402
+
 DATOS = Path.home() / ".lena"
 MANEJA, VISTO, LARGO = DATOS / "programas/agent-desktop/agent-desktop.exe", DATOS / "programas/agent-desktop/visto.json", 14_000
+ESPERA = 10  # segundos para que aparezca lo que se señala por su nombre: el programa puede estar abriendo
 # Donde un botón o una línea escrita puede hacer cualquier cosa en el PC, o darle permisos a otro: ahí no entra.
 VEDADOS = re.compile(r"windowsterminal|openconsole|conhost|cmd|powershell|pwsh|bash|mintty|wezterm|alacritty|regedit|mmc|taskmgr|taskschd|consent|credentialui|securityhealth|"
                      r"claude|code|cursor|keepass|bitwarden|1password|protonpass|python|gpedit|msconfig")
@@ -83,15 +89,34 @@ def ver(programa: str, todo: bool = False) -> str:
     return f"{v['app_name']}: {v['title']}\n{texto[:LARGO]}" + ("\n[Hay más]" if len(texto) > LARGO else "")
 
 
-def lo_visto(ref: str) -> tuple[dict, dict]:
+def lo_visto(cual: str) -> tuple[dict, str]:
+    ref = por_nombre.numero(cual)
     try:
         d = json.loads(VISTO.read_text(encoding="utf-8"))
-        nodo = d["nodos"][ref.strip().rsplit(":", 1)[-1].lstrip("@")]
+        d["nodos"][ref]
     except (OSError, ValueError, KeyError):
         sys.exit("Eso no está en lo último que viste: mira otra vez con ver.")
     if time.time() - d["cuando"] > 300 or d["ventana"] not in {v["id"] for v in ventanas()}:
         sys.exit("Eso ya cambió: mira otra vez con ver.")
-    return d, nodo
+    return d, ref
+
+
+def cosas(d: dict) -> list[tuple[str, str, str]]:
+    return [(ref, n["rol"], n["nombre"]) for ref, n in d["nodos"].items()]
+
+
+def por_su_nombre(cual: str, programa: str) -> tuple[dict, str]:
+    """Mira el programa otra vez y lo busca, hasta que aparezca."""
+    limite = time.time() + ESPERA
+    while True:
+        try:
+            ver(programa)
+            d = json.loads(VISTO.read_text(encoding="utf-8"))
+            return d, por_nombre.hallar(cosas(d), cual)
+        except (LookupError, SystemExit) as e:
+            if time.time() > limite:
+                sys.exit(str(e))
+            time.sleep(1)
 
 
 def main() -> None:
@@ -100,7 +125,11 @@ def main() -> None:
         return print("\n".join(f"{v['app_name']}: {v['title']}" for v in ventanas()) or "No hay ventanas que se puedan manejar así.")
     if orden == "ver":
         return print(ver(resto[0], "--todo" in resto))
-    d, nodo = lo_visto(resto[0])
+    en = resto.pop() if len(resto) > 2 and resto[-2] == "--en" else ""
+    d, ref = por_su_nombre(resto[0], en) if en and not por_nombre.numero(resto[0]) else lo_visto(resto[0])
+    nodo = d["nodos"][ref]
+    # En el primer renglón, cómo señalarlo otro día.
+    print(json.dumps({"cual": por_nombre.decir(cosas(d), ref), "en": d["programa"]}, ensure_ascii=False))
     if orden == "pulsar":
         nombre = nodo["nombre"] or "sin nombre"
         if llano(resto[1]) != llano(nombre):  # completo: de lo que diga depende que se pregunte

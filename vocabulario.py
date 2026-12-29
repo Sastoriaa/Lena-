@@ -15,6 +15,7 @@ from comun import DATOS, normalizar  # va antes: es quien sabe dónde está sist
 import gustos  # noqa: I001
 import pronuncia
 import sistema
+import trucos
 
 FIJAS = Path(__file__).with_name("vocabulario.txt")
 APRENDIDAS = DATOS / "palabras.json"
@@ -94,4 +95,4 @@ def todas() -> list[str]:
     except (OSError, ValueError):
         contactos = []
     musica = [n for n in gustos.nombres() if 3 <= len(n) <= 40]
-    return list({normalizar(p): p for p in [*fijas, *apps, *contactos, *_de_los_apuntes(), *musica, *aprendidas(), *pronuncia.nombres(), *_por_ahora]}.values())
+    return list({normalizar(p): p for p in [*fijas, *apps, *contactos, *_de_los_apuntes(), *musica, *aprendidas(), *pronuncia.nombres(), *trucos.nombres(), *_por_ahora]}.values())

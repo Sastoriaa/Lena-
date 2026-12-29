@@ -42,7 +42,7 @@ Los que no tienen instalador se descomprimen en `%USERPROFILE%\.lena\programas\<
 | [LiveCaptions Translator](https://github.com/SakiRinn/LiveCaptions-Translator) | Traducir en vivo lo que suena | Apache 2.0 |
 | [Nuclear](https://github.com/NuclearPlayer/nuclear) | Donde suena la música. Su complemento está en `nuclear-lena/` | AGPL 3 |
 
-`audiolibros` usa FFmpeg y la voz de Lena, sin otro programa.
+`audiolibros` usa FFmpeg y la voz de Lena, sin otro programa. `estudio` junta lo que ya hay: resume con Claude, graba con `audiolibros` y traduce con PDFMathTranslate si está instalado.
 
 ## El PC y el celular
 
@@ -61,4 +61,4 @@ Los que no tienen instalador se descomprimen en `%USERPROFILE%\.lena\programas\<
 
 ## Agregar uno
 
-Copia un `.json` parecido en `%USERPROFILE%\.lena\conectados` y cámbialo. No hace falta reiniciar a Lena. Con `frases` le enseñas órdenes que hace al instante, sin pasar por Claude. Cada campo está explicado al comienzo de [`conectores.py`](../conectores.py).
+Copia un `.json` parecido en `%USERPROFILE%\.lena\conectados` y cámbialo. No hace falta reiniciar a Lena. Con `frases` le enseñas órdenes que hace al instante, sin pasar por Claude. Si el programa señala botones o casillas, `por_nombre.py` los nombra de una forma que sirve otro día, para que se puedan aprender como truco. Cada campo está explicado al comienzo de [`conectores.py`](../conectores.py).

@@ -5,7 +5,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-11-7d1424?style=flat-square" alt="Windows 11">
   <img src="https://img.shields.io/badge/Python-3.12_o_m%C3%A1s-7d1424?style=flat-square" alt="Python 3.12 o más nuevo">
-  <img src="https://img.shields.io/badge/pruebas-m%C3%A1s_de_440-c9a063?style=flat-square" alt="Más de 440 pruebas">
+  <img src="https://img.shields.io/badge/pruebas-m%C3%A1s_de_520-c9a063?style=flat-square" alt="Más de 520 pruebas">
   <img src="https://img.shields.io/badge/o%C3%ADdo_y_voz-en_tu_PC-c9a063?style=flat-square" alt="El oído y la voz funcionan en tu PC">
   <a href="LICENSE"><img src="https://img.shields.io/badge/licencia-MIT-241019?style=flat-square" alt="Licencia MIT"></a>
 </p>
@@ -33,6 +33,8 @@
 | «Cuando salga del juego, recuérdame estudiar» | Se queda pendiente y lo hace sola |
 | «Guarda esto como tesis» · «Abre lo de la tesis» | Otro día vuelve a abrir todo, cada ventana en su sitio |
 | «Hazme preguntas de cardio» | Pregunta de tus apuntes, y lo que fallas vuelve justo antes de que se te olvide |
+| «Prepárame este artículo» | Deja el resumen en tus apuntes, un audio que lo explica y la traducción completa |
+| «Apréndete eso como revisar mis notas» | Guarda los pasos, y otro día los repite de una con solo decir el nombre |
 | «Muéstrame la vesícula en el atlas» | Mueve un cuerpo en 3D mientras te explica |
 | «Córtale el principio a este video y ponle subtítulos» | Deja una copia lista y no toca el original |
 | «¿Cuánto estudié esta semana?» | Lo suma de lo que hiciste en el PC, sin que eso salga de él |

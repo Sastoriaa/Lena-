@@ -48,24 +48,36 @@ def juntos(que: str, al_volver: Callable[[], str] | None = None):
         yield
     finally:
         _grupo.pasos = None
-        con_vuelta = [p for p in pasos if p.volver]
+        if al_volver or pasos:
+            anotar(que, al_volver or _todos(pasos))
 
-        def volver() -> str:
-            dichos, fallos = [], []
-            for p in reversed(con_vuelta):
-                try:
-                    dichos.append(p.volver())
-                except (Rechazada, OSError) as e:
-                    fallos.append(str(e))
-            if fallos and not any(dichos):
-                raise Rechazada(" ".join(dict.fromkeys(fallos)))
-            dichos = [d for d in dichos if d]
-            hecho = dichos[0] if len(dichos) == 1 else f"Devolví {len(dichos)} cosas a como estaban." if dichos else ""
-            return " ".join(filter(None, [hecho, *dict.fromkeys(fallos)]))
-        if al_volver or con_vuelta:
-            anotar(que, al_volver or volver)
-        elif pasos:
-            anotar(que, None)
+
+def reunir(desde: Paso | None, que: str) -> None:
+    """Lo que se hizo después de `desde` pasa a deshacerse de una sola vez."""
+    pasos: list[Paso] = []
+    while _pasos and _pasos[-1] is not desde:
+        pasos.insert(0, _pasos.pop())
+    if pasos:
+        anotar(que, _todos(pasos))
+
+
+def _todos(pasos: list[Paso]) -> Callable[[], str] | None:
+    """Devuelve lo que tenga vuelta, de lo último a lo primero."""
+    con_vuelta = [p for p in pasos if p.volver]
+
+    def volver() -> str:
+        dichos, fallos = [], []
+        for p in reversed(con_vuelta):
+            try:
+                dichos.append(p.volver())
+            except (Rechazada, OSError) as e:
+                fallos.append(str(e))
+        if fallos and not any(dichos):
+            raise Rechazada(" ".join(dict.fromkeys(fallos)))
+        dichos = [d for d in dichos if d]
+        hecho = dichos[0] if len(dichos) == 1 else f"Devolví {len(dichos)} cosas a como estaban." if dichos else ""
+        return " ".join(filter(None, [hecho, *dict.fromkeys(fallos)]))
+    return volver if con_vuelta else None
 
 
 def deshacer() -> str:

@@ -21,6 +21,8 @@ Uno que trabaje mucho rato por detrás puede dejar un recado al terminar, y Lena
 `oye` tiene que ser la frase entera, en minúsculas y sin tildes ni signos, y lo que nombre entre paréntesis llena ese dato. `cambia` traduce lo dicho a lo
 que recibe el programa, `por` multiplica un número (minutos a segundos), y con `abierto` solo vale si ese programa está corriendo. Si la acción no se nota
 sola, su `queda` se ve un momento en pantalla. Cuando algo falla, lo resuelve Claude.
+Con `repite`, el guion dice en su primer renglón, como un objeto JSON, con qué datos se haría lo mismo otro día: {"cual": "button «Guardar»"}, porque «e12» ya
+será otro. Así se puede aprender como truco. `mira` son las acciones que solo miran, y no hace falta repetir (si falta, son las de `leen`).
 Lo que no esté en `libres` pide permiso: que el programa diga que algo es inofensivo no basta, eso se revisa al agregarlo.
 Aun siendo libre, una acción puede preguntar: `pulsa` nombra el dato con lo que dice el botón que va a oprimir (el de pagar o borrar se pregunta), y `lo_dijo`
 los datos que, después de leer algo ajeno, tienen que venir de esa persona. En los «mcp», `pregunta_con` son palabras que siempre se preguntan, como «overwrite».
@@ -239,7 +241,7 @@ def permiso(programa: str, accion: str, datos: str, leyo_contenido: bool, dicho:
     clave, d = _cual(programa)
     if accion in d.get("prohibidas", ()):
         raise Rechazada("Esa acción está apagada en ese programa.")
-    valores = _leer(datos)
+    valores = leer_datos(datos)
     if d["tipo"] == "ordenes":
         a = _accion(d, accion)
         _llenar(a, valores)  # de una vez, para no pedirle permiso para algo que no va a salir
@@ -273,6 +275,15 @@ def trae_ajeno(programa: str) -> bool:
         return True
 
 
+def solo_mira(programa: str, accion: str) -> bool:
+    """Si esa acción es para enterarse de algo y no hay que darla otra vez para repetir lo que se hizo."""
+    try:
+        d = _cual(programa)[1]
+    except Rechazada:
+        return False
+    return accion in d.get("mira", d.get("leen", ()))
+
+
 def usa_internet(programa: str) -> bool:
     """Si lo que se le pasa puede salir del PC."""
     try:
@@ -288,7 +299,7 @@ def es_privado(programa: str) -> bool:
         return True
 
 
-def _leer(datos) -> dict:
+def leer_datos(datos) -> dict:
     if isinstance(datos, str):
         try:
             datos = json.loads(datos or "{}")
@@ -416,6 +427,12 @@ def _con_ordenes(clave: str, d: dict, accion: str, valores: dict) -> str:
     codigo, salida = correr(orden, int(a.get("segundos", d.get("segundos", USAR))), **_entorno(clave, d))
     if codigo not in a.get("bien", [0]):
         raise Rechazada(f"{d['nombre']} no pudo. Dijo: {salida[-1500:] or f'nada, solo el código {codigo}'}")
+    if a.get("repite"):  # lo dice el guion en su primer renglón, antes de nada que venga de una ventana o de una página
+        primero, _, salida = salida.partition("\n")
+        try:
+            _hilo.repite = {str(k): str(v) for k, v in json.loads(primero).items()}
+        except (ValueError, AttributeError):
+            _hilo.repite, salida = {"cual": ""}, f"{primero}\n{salida}"
     return salida or "Hecho."
 
 
@@ -593,11 +610,20 @@ def anterior(p: Path):
     raise NotImplementedError
 
 
+_hilo = threading.local()
+
+
+def para_repetir() -> dict | None:
+    """Los datos con los que lo último de este hilo se podría repetir otro día, si no son los mismos: «e12» ya será otro botón."""
+    repite, _hilo.repite = getattr(_hilo, "repite", None), None
+    return repite
+
+
 def usar_programa(programa: str, accion: str, datos: str) -> str | Imagen:
     clave, d = _cual(programa)
     if accion in d.get("prohibidas", ()):
         raise Rechazada("Esa acción está apagada en ese programa.")
-    valores, empezo = _leer(datos), time.monotonic()
+    valores, empezo = leer_datos(datos), time.monotonic()
     solo_lee = accion in d.get("leen", ())
     if d["tipo"] == "ordenes":
         r = _con_ordenes(clave, d, accion, valores)

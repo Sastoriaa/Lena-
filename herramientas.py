@@ -51,6 +51,7 @@ import reglas
 import sistema
 import sonando
 import trabajos
+import trucos
 import ventanas
 import vgc
 import vocabulario
@@ -81,6 +82,7 @@ from nuclear import NUCLEAR, pista
 from repaso import anotar_repaso, que_repasar
 from sistema import ZEN, abrir, multimedia as _multimedia
 from tocadiscos import TOCADISCOS
+from trucos import truco
 
 BASE = Path(__file__).resolve().parent
 # Librerías, modelos y ajustes: fuera de OneDrive y en una ruta corta, que Windows exige para cargarlas.
@@ -1067,6 +1069,15 @@ DEFINICIONES = [
          volumen={"type": "integer", "description": "De 0 a 100; -1 para no tocarlo"},
          esconderse={"type": "boolean", "description": "Si te quitas de la pantalla mientras dura"},
          descanso={"type": "integer", "description": "Cada cuántos minutos le recuerdas descansar; -1 como siempre, 0 nunca"}),
+    _def(truco, "Aprende a repetir de una lo que acabas de hacer en varios pasos, en un programa, una página o el PC. guardar: «apréndete esto como…», «la próxima vez hazlo así». hacer: repite uno "
+         "que ya sabes. recientes: los pasos que diste hace poco, con su número; míralos antes de guardar si lo que quiere aprender fueron varios pedidos o diste pasos de más. Si te pide aprender algo que "
+         "todavía no has hecho, hazlo primero.",
+         accion={"type": "string", "enum": ["guardar", "hacer", "recientes", "ver", "quitar"]},
+         nombre="De dos a cinco palabras, como se lo pediría después: «revisar mis notas». Vacío en recientes, o para ver todos",
+         con="Al hacer, lo de esta vez, si ese truco tiene algo que cambia: «neumonía». Si no, vacío",
+         pasos={"type": "array", "items": {"type": "integer"}, "description": "Al guardar, los números de los que sirven, en orden; vacía para todos los de su último pedido"},
+         varia="Al guardar, lo que será distinto cada vez, copiado igual que en los pasos: «sepsis», si lo que quiere es buscar cualquier tema. Vacío si siempre es igual",
+         luego="Al guardar, lo que te toca a ti al terminar los pasos, si lo que importa es leer algo: «dile qué notas nuevas hay». Vacío si con los pasos basta"),
     _def(quitar_modo, "Borra un modo que creó, o devuelve estudio y juego a como venían.", nombre="Nombre del modo"),
     _def(resumen_del_dia, "Qué trae hoy: calendario, su horario, tareas, correos de personas sin leer, recordatorios y clima. Es para sus buenos días y para "
          "«¿qué tengo hoy?»."),
