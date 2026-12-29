@@ -24,7 +24,8 @@ CLAVE = DATOS / "voz.clave"
 CLAVE_FISH = DATOS / "voz-fish.clave"  # aparte, porque la de Azure sigue haciendo falta: es la de respaldo
 GUARDADAS = DATOS / "frases"
 PREFERIDA = "es-CO-SalomeNeural"
-RESPALDO = "en-US-EvelynMultilingualNeural"
+RESPALDO = "en-US-EvelynMultilingualNeural"  # cubre a Paula en inglés
+CUBRE = "es-MX-LarissaNeural"  # y en español: Evelyn lo habla, pero como extranjera. De las latinas de Azure, la que más se parece a Paula
 FISH = "fish-"  # así empiezan sus voces
 PAULA = FISH + "28d27dadce5a41a68565c7d20ff43988"
 MODELO_FISH = "s3-pro"  # cobra por letra, del saldo del usuario; «s3-pro-free» es gratis y tarda 15 segundos por frase
@@ -52,7 +53,11 @@ BILINGUES = {f"en-{n}MultilingualNeural": n[3:] for n in ("US-Evelyn", "US-Ava",
 ACENTOS = {"es": "es-MX", "en": "en-US"}
 
 
-class MuySeguido(Rechazada):
+class Pasajero(Rechazada):
+    """Un tropiezo de la conexión o del servicio: puede que la frase siguiente ya salga."""
+
+
+class MuySeguido(Pasajero):
     """Se superó el límite por minuto; en unos segundos vuelve a funcionar."""
 
 
@@ -71,11 +76,13 @@ def leer_clave() -> dict:
     return json.loads(sistema.leer_secreto(CLAVE))
 
 
-def respaldo() -> str:
-    """La que habla cuando no puede o no debe hacerlo la de Fish Audio. Vacío si no hay cuenta de Azure."""
+def respaldo(idioma: str = "es", otra: str = "") -> str:
+    """La que habla cuando no puede o no debe hacerlo la de Fish Audio. `otra`: la que él escogió. Vacío si no hay cuenta de Azure."""
+    if otra.startswith("pc-"):
+        return otra
     with contextlib.suppress(Rechazada, OSError, ValueError, KeyError):
         if leer_clave()["servicio"] == "azure":
-            return RESPALDO
+            return otra if otra and habla(otra, idioma) else CUBRE if idioma == "es" else RESPALDO
     return ""
 
 
@@ -99,7 +106,7 @@ def _pedir(url: str, cabeceras: dict, cuerpo: bytes | None = None) -> bytes:
         except (OSError, http.client.HTTPException) as e:
             k.close()
             if not reutilizada or isinstance(e, TimeoutError):  # repetir lo que ya tardó sería esperar el doble
-                raise Rechazada("No pude conectar con el servicio de voz.") from None
+                raise Pasajero("No pude conectar con el servicio de voz.") from None
     if not r.will_close:
         _abiertas[servidor] = k, time.monotonic()
     if r.status == 200:
@@ -113,16 +120,16 @@ def _pedir(url: str, cabeceras: dict, cuerpo: bytes | None = None) -> bytes:
         raise Rechazada("El servicio de voz no aceptó la clave.")
     if r.status in (402, 403):
         raise Rechazada("Tu plan del servicio de voz no permite esa voz.")
-    raise Rechazada(f"El servicio de voz respondió con un error {r.status}.")
+    raise (Pasajero if r.status >= 500 else Rechazada)(f"El servicio de voz respondió con un error {r.status}.")
 
 
-def preparar(voz: str = "") -> None:
+def preparar(voz: str = "", idioma: str = "es", otra: str = "") -> None:
     """Deja las conexiones abiertas mientras Claude piensa, para que la primera frase no espere por ellas."""
     servidores = [_API_FISH] if voz.startswith(FISH) else []
     with contextlib.suppress(Rechazada, OSError, KeyError, ValueError):
         cuenta = leer_clave()
         if cuenta["servicio"] == "azure":
-            _sintetizador(cuenta["region"], cuenta["clave"])[1].open(True)
+            _sintetizador(cuenta["region"], cuenta["clave"], _finura(respaldo(idioma, otra) if voz.startswith(FISH) else voz))[1].open(True)
         else:
             servidores.append("api.elevenlabs.io")
     for servidor in servidores:
@@ -248,7 +255,12 @@ def sintetizar(texto: str, voz: str, velocidad: float, idioma: str = "es", tono:
         cuenta = leer_clave()
         servicio = _sintetizar_azure if cuenta["servicio"] == "azure" else _sintetizar_eleven
         return servicio(cuenta, texto, voz, velocidad, idioma, tono)
-    return con_copia(texto, voz, velocidad, idioma, crear, tono)
+    return con_copia(texto, voz + "|48" * (_finura(voz) > MUESTRAS), velocidad, idioma, crear, tono)
+
+
+def _finura(voz: str) -> int:
+    """Con cuántas muestras por segundo se le pide a Azure. Las de un solo idioma dan el doble, y se les nota en los agudos; las multilingües no."""
+    return 48_000 if re.fullmatch(r"[a-z]{2}-[A-Z]{2}-[A-Za-z]+Neural", voz) and "Multilingual" not in voz else MUESTRAS
 
 
 def _sobra(audio, muestras: int) -> tuple[int, int]:
@@ -276,13 +288,13 @@ def a_wav(audio, muestras: int) -> bytes:
     return memoria.getvalue()
 
 
-def _wav(pcm: bytes, visemas: list = []) -> bytes:
+def _wav(pcm: bytes, visemas: list = [], muestras: int = MUESTRAS) -> bytes:
     import numpy as np
     audio = np.frombuffer(pcm[:len(pcm) // 2 * 2], "<i2").astype("float32") / 32768
     if not visemas:
-        return a_wav(audio, MUESTRAS)
-    quitado = _sobra(audio, MUESTRAS)[0] / MUESTRAS
-    return boca.con_visemas(a_wav(audio, MUESTRAS), [[round(t - quitado, 3), v] for t, v in visemas])
+        return a_wav(audio, muestras)
+    quitado = _sobra(audio, muestras)[0] / muestras
+    return boca.con_visemas(a_wav(audio, muestras), [[round(t - quitado, 3), v] for t, v in visemas])
 
 
 def _pronunciar(texto: str, voz: str, idioma: str) -> str:
@@ -303,24 +315,24 @@ def _sintetizar_azure(cuenta: dict, texto: str, voz: str, velocidad: float, idio
     if como := f" rate='{round((velocidad - 1) * 100):+d}%'" * (velocidad != 1) + f" pitch='{tono:+d}%'" * bool(tono):
         dentro = f"<prosody{como}>{dentro}</prosody>"  # esta etiqueta también se cobra como texto
     ssml = f"<speak version='1.0' xml:lang='{voz[:5]}'><voice name='{voz}'>{dentro}</voice></speak>"
-    return _wav(*_decir_azure(cuenta, ssml))
+    return _wav(*_decir_azure(cuenta, ssml, _finura(voz)), _finura(voz))
 
 
-@functools.lru_cache(1)
-def _sintetizador(region: str, clave: str):
+@functools.lru_cache(2)
+def _sintetizador(region: str, clave: str, muestras: int = MUESTRAS):
     """Quien habla con Azure y su conexión, que queda abierta de una frase a otra."""
     import azure.cognitiveservices.speech as sdk
     config = sdk.SpeechConfig(subscription=clave, region=region)
-    config.set_speech_synthesis_output_format(sdk.SpeechSynthesisOutputFormat.Raw24Khz16BitMonoPcm)
+    config.set_speech_synthesis_output_format(getattr(sdk.SpeechSynthesisOutputFormat, f"Raw{muestras // 1000}Khz16BitMonoPcm"))
     sintetizador = sdk.SpeechSynthesizer(speech_config=config, audio_config=None)
     return sintetizador, sdk.Connection.from_speech_synthesizer(sintetizador)
 
 
-def _decir_azure(cuenta: dict, ssml: str) -> tuple[bytes, list]:
+def _decir_azure(cuenta: dict, ssml: str, muestras: int = MUESTRAS) -> tuple[bytes, list]:
     """El sonido y sus visemas: [segundo, cuál]. Va por la librería de Microsoft porque la web normal no los da."""
     visemas = []
     with _hablando:
-        sintetizador, _ = _sintetizador(cuenta["region"], cuenta["clave"])
+        sintetizador, _ = _sintetizador(cuenta["region"], cuenta["clave"], muestras)
         sintetizador.viseme_received.connect(lambda e: visemas.append((e.audio_offset / 1e7, e.viseme_id)))
         try:
             r = sintetizador.speak_ssml_async(ssml).get()
@@ -338,7 +350,7 @@ def _decir_azure(cuenta: dict, ssml: str) -> tuple[bytes, list]:
         raise Rechazada("El servicio de voz no aceptó la clave.")
     if codigo == "BadRequest":
         raise Rechazada("El servicio de voz no entendió la frase.")
-    raise Rechazada("No pude conectar con el servicio de voz.")
+    raise Pasajero("No pude conectar con el servicio de voz.")
 
 
 def _sintetizar_fish(texto: str, voz: str, velocidad: float, idioma: str, como: str) -> bytes:

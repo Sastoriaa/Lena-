@@ -220,7 +220,7 @@ def recados() -> list[dict]:
         d = leer_json(p, {})
         p.unlink(missing_ok=True)
         if p.stem in lista():
-            salida.append({k: str(d.get(k) or "")[:500] for k in ("texto", "contexto", "archivo")})
+            salida.append({k: str(d.get(k) or "")[:500] for k in ("texto", "contexto", "archivo")} | {"privado": es_privado(p.stem)})
     return [r for r in salida if r["texto"]]
 
 

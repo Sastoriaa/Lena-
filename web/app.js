@@ -287,12 +287,15 @@ function abrirPanel(cual) {
 
 let vocesPuestas = "";
 function ponerVoces({ voces, ajustes, clave_voz: hayClave }) {
-  const huella = JSON.stringify([voces, ajustes.voz, hayClave]);
+  const huella = JSON.stringify([voces, ajustes.voz, ajustes.voz_cubre, hayClave]);
   if (huella === vocesPuestas) return; // rehacer la lista la cerraría mientras se usa
   vocesPuestas = huella;
   const opciones = [{ id: "", nombre: "Básica (del PC, sin internet)" }, ...voces];
   $("a-voz").replaceChildren(...opciones.map(({ id, nombre }) => new Option(nombre, id, false, id === ajustes.voz)));
   $("a-voz-campo").hidden = !voces.length;
+  const suplentes = voces.filter(({ id }) => !id.startsWith("fish-"));
+  $("a-voz-cubre").replaceChildren(...[{ id: "", nombre: "La que escoge Lena (Larissa)" }, ...suplentes].map(({ id, nombre }) => new Option(nombre, id, false, id === ajustes.voz_cubre)));
+  $("a-voz-cubre-campo").hidden = $("a-voz-cubre-nota").hidden = !ajustes.voz.startsWith("fish-") || !suplentes.length;
   $("olvidar-clave").hidden = !hayClave;
 }
 
@@ -664,6 +667,7 @@ $("a-correos").onchange = () => mandar({ tipo: "ajustes", correos_de: $("a-corre
 $("a-dictar").onchange = () => mandar({ tipo: "ajustes", dictar: $("a-dictar").value });
 $("a-idioma").onchange = () => mandar({ tipo: "ajustes", idioma: $("a-idioma").value });
 $("a-voz").onchange = () => mandar({ tipo: "ajustes", voz: $("a-voz").value });
+$("a-voz-cubre").onchange = () => mandar({ tipo: "ajustes", voz_cubre: $("a-voz-cubre").value });
 $("a-clave").onchange = () => { mandar({ tipo: "clave_voz", clave: $("a-clave").value }); $("a-clave").value = ""; };
 $("olvidar-clave").onclick = () => mandar({ tipo: "clave_voz", clave: "" });
 $("a-velocidad").onchange = () => mandar({ tipo: "ajustes", velocidad: Number($("a-velocidad").value) });

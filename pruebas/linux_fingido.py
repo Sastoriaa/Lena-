@@ -563,6 +563,12 @@ class Sistema(Caso):
             self.cambiar(h, "_apps", None)
             h.abrir_aplicacion("zen")
             self.assertEqual(p.pedidos, [["gio", "launch", str(carpeta / "zen.desktop")]])
+            nota = Path(d, "nota.pdf")
+            self.assertEqual((sistema.con_que(nota), sistema.con_que(nota, "zen")), ("", "Zen Browser"))
+            with self.assertRaises(h.Rechazada):
+                sistema.con_que(nota, "photoshop")
+            sistema.abrir(nota, "Zen Browser")
+            self.assertEqual(p.pedidos[-1], ["gio", "launch", str(carpeta / "zen.desktop"), str(nota)])
 
     def test_sonido_y_musica(self):
         p = self.instalar(wpctl=lambda o, _: (0, "Volume: 0.35" if o[0] == "get-volume" else ""),

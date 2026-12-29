@@ -136,7 +136,7 @@ def _suena(texto: str) -> list[str]:
 
 class Asistente:
     def __init__(self, ajustes: dict | None = None):
-        self.ajustes = {"nombre": "Lena", "velocidad": 1.0, "microfono": True, "voz": "", "idioma": "es", "avisos": True,
+        self.ajustes = {"nombre": "Lena", "velocidad": 1.0, "microfono": True, "voz": "", "voz_cubre": "", "idioma": "es", "avisos": True,
                         "avisos_minutos": 30, "silencio_desde": 23, "silencio_hasta": 7, "correos_de": [],
                         "baila": True, "se_arregla": True, "gustos": True, "solo_dueno": True, "charlas": True,
                         "descanso_minutos": 90, "dictar": "ctrl", "inicia": True, "reacciona": True, "discreta": True, "fallos": True}
@@ -233,7 +233,7 @@ class Asistente:
         fallos.activo = self.ajustes["fallos"]
         self.dictado.tecla = self.ajustes["dictar"] if self.ajustes["dictar"] in mano.DICTAR else ""
         self.voz.velocidad = self.ajustes["velocidad"]
-        self.voz.elegida, self.voz.idioma = self.ajustes["voz"], self.ajustes["idioma"]
+        self.voz.elegida, self.voz.idioma, self.voz.cubre = self.ajustes["voz"], self.ajustes["idioma"], self.ajustes["voz_cubre"]
         (self.oido.activo.set if self.ajustes["microfono"] else self.oido.activo.clear)()
         (self.musica.activo.set if self.ajustes["baila"] else self.musica.activo.clear)()
         (gustos.OYENTE.activo.set if self.ajustes["gustos"] else gustos.OYENTE.activo.clear)()
@@ -398,8 +398,10 @@ class Asistente:
             tarea = asyncio.create_task(self._ya_va(self.voz.turno))
             self._tareas.add(tarea)
             tarea.add_done_callback(self._tareas.discard)
-        if m.get("nombre") in cerebro.PRIVADO:
+        if m.get("nombre") in cerebro.OTRA_VOZ:
             self.voz.reservar()
+        elif m["tipo"] == "accion" and m.get("nombre") in herramientas.EVIDENTES:
+            self.voz.otra_cosa()
         if m["tipo"] in ("texto", "error"):
             if self.charla.cortada:
                 return
@@ -535,7 +537,7 @@ class Asistente:
                     await self._escribirle(str(x))
             return
         texto = f"Terminé lo que me encargaste. {dice} Di «ábrelo» y te lo muestro." if archivo else f"Listo lo que me encargaste. {dice}" if e.hecho else f"No pude terminar lo que me encargaste. {dice}"
-        await self._contar(avisos.Aviso("encargo", texto, contexto, archivo.name if archivo else e.corto()))
+        await self._contar(avisos.Aviso("encargo", texto, contexto, archivo.name if archivo else e.corto(), privado=e.leyo_lo_suyo))
 
     async def _contar(self, aviso: avisos.Aviso) -> None:
         s = await self._esperar_hueco()
@@ -574,9 +576,10 @@ class Asistente:
         if not en_voz:
             self.a_ventana("aviso:" + visto)
             return
-        if aviso.tipo != "descanso":
+        if aviso.privado:
             self.voz.reservar()
         self._decir_sola(aviso.texto)
+        self.voz.soltar()
 
     def _decir_sola(self, texto: str, animo: str = "normal") -> None:
         """Lo dice sin que le hayan hablado: al terminar no se queda esperando una respuesta."""
@@ -773,7 +776,7 @@ class Asistente:
                 for r in await asyncio.to_thread(conectores.recados):
                     if r["archivo"]:
                         en_mano.bajaron([Path(r["archivo"])])
-                    self._en_marcha(self._contar(avisos.Aviso("recado", r["texto"], r["contexto"])))
+                    self._en_marcha(self._contar(avisos.Aviso("recado", r["texto"], r["contexto"], privado=r["privado"])))
             except Exception:
                 logging.exception("Órdenes para después")
             try:
@@ -974,6 +977,7 @@ class Asistente:
                         if await self.charla.iniciar(pedido.nota):
                             await asyncio.to_thread(iniciativa.se_dijo, pedido)
                     else:
+                        self.voz.empezar()
                         await self.charla.responder(*pedido)
                 except Exception:
                     logging.exception("Fallo al responder")
@@ -1665,6 +1669,9 @@ class Asistente:
         if "voz" in m and (not m["voz"] or any(v["id"] == m["voz"] for v in self._voces())):
             self.ajustes["voz"] = str(m["voz"])
             self.voz.reintentar()
+        if "voz_cubre" in m and (not m["voz_cubre"] or any(v["id"] == m["voz_cubre"] for v in natural.disponibles() + self.voces)):
+            self.ajustes["voz_cubre"] = str(m["voz_cubre"])
+            self.voz.reintentar()
         if m.get("idioma") in ("es", "en"):
             self.ajustes["idioma"] = m["idioma"]
         if m.get("dictar") in ("", *mano.DICTAR):
@@ -1687,6 +1694,8 @@ class Asistente:
             self.pedidos.put_nowait(None)  # forman parte de sus instrucciones
         if any(self.ajustes[k] != antes[k] for k in ("voz", "idioma")) and not self.ocupada and not self.hablando:
             self.voz.recibir(self.decir("Hola, ahora hablo con esta voz.") + " ")
+        elif "voz_cubre" in m and not self.ocupada and not self.hablando:  # aunque sea la misma: así las puede oír
+            self.voz.encolar(self.decir("Hola, con esta voz te leo los correos y los documentos."), privada=True)
         if "se_arregla" in m:
             self.sin_gorro = None
             await self.arreglar()

@@ -50,6 +50,7 @@ class Aviso:
     contexto: str = ""       # lo que Claude sabrá si después le preguntan; nunca lleva texto escrito por otros
     detalle: str = ""        # solo se ve en pantalla: el asunto de un correo no se dice delante de otros
     tipo: str = "calma"      # «pedido» (un recordatorio), «hora» (un evento que ya viene), «descanso» o «calma» (puede esperar)
+    privado: bool = False    # nombra a quien le escribió o lo que tiene en su calendario: no se le manda a Fish Audio
 
 
 # ---------- Lo guardado ----------
@@ -340,11 +341,11 @@ def de_eventos(eventos: list[dict], ahora: datetime, minutos: int, idioma: str =
             else:
                 texto = (f"En {round(falta)} minutos tienes {que}, a {idiomas.hora(t)}" if falta >= 1.5 else f"Ya empieza {que}") \
                     + (f", en {lugar}." if lugar else ".")
-            salida.append(Aviso(clave, texto, f"le avisé del evento de su calendario de las {t:%H:%M}", tipo="hora"))
+            salida.append(Aviso(clave, texto, f"le avisé del evento de su calendario de las {t:%H:%M}", tipo="hora", privado=True))
         elif 0 <= (dias := (t - ahora.date()).days) <= 1:
             texto = f"{'Tomorrow' if dias else 'Today'} on your calendar: {idiomas.cita(que)}." if en \
                 else f"{'Mañana' if dias else 'Hoy'} tienes en el calendario: {que}."
-            salida.append(Aviso(f"{clave}|{dias}", texto, f"le avisé de lo que tiene en su calendario el {t}"))
+            salida.append(Aviso(f"{clave}|{dias}", texto, f"le avisé de lo que tiene en su calendario el {t}", privado=True))
     return salida
 
 
@@ -418,7 +419,7 @@ def de_correos(hilos: list[dict], siempre: list[str], dados: dict, idioma: str =
     ids = ", ".join(re.sub(r"\W", "", str(m.get("threadId") or m.get("id"))) for m in nuevos[:5])
     claves = [f"correo|{m.get('id')}" for m in nuevos]
     return claves, Aviso(claves[0], texto, f"le avisé de {len(nuevos)} correo(s) sin leer en Gmail, hilos {ids}",
-                         "\n".join(a for a in asuntos[:5] if a))
+                         "\n".join(a for a in asuntos[:5] if a), privado=True)
 
 
 _AUTOMATICO = re.compile(r"no.?reply|no.?respond|newsletter|boletin|noticias|comunicaciones|marketing|publicidad|notificacion")
@@ -441,7 +442,7 @@ def de_outlook(notificaciones: list[dict], ahora: datetime, dados: dict,
         return [], None
     return claves, Aviso(claves[0], _quienes_escribieron(quienes, idioma, outlook=True),
                          f"le avisé de {len(claves)} correo(s) de Outlook; esos no los puedes leer, solo abrirle Outlook",
-                         "\n".join(a for a in asuntos[:5] if a))
+                         "\n".join(a for a in asuntos[:5] if a), privado=True)
 
 
 # ---------- Consulta a Google ----------
@@ -498,7 +499,7 @@ def _en_uno(varios: list[Aviso]) -> Aviso:
         return varios[0]
     junta = lambda campo, con: con.join(x for a in varios if (x := getattr(a, campo)))
     return Aviso(varios[0].clave, junta("texto", " "), junta("contexto", "; "), junta("detalle", "\n"),
-                 next((a.tipo for a in varios if a.tipo != "descanso"), "descanso"))
+                 next((a.tipo for a in varios if a.tipo != "descanso"), "descanso"), any(a.privado for a in varios))
 
 
 class Avisador:

@@ -91,6 +91,8 @@ FALLOS = {
 # Mover, buscar o enviar un archivo no: eso lo cuenta con su voz de siempre.
 PRIVADO = {"gmail", "calendario", "drive", "ver_contactos", "leer_archivo", "ver_pantalla", "leer_portapapeles", "leer_seleccion", "navegador", "ejecutar_comando",
            "ventanas_abiertas", "resumen_del_dia", "cierre_del_dia", "gastos"}
+# De eso, lo que casi nunca trae nada suyo sí lo dice con la voz de siempre: cambiar de voz por ver qué hay abierto cansa.
+OTRA_VOZ = PRIVADO - {"navegador", "ejecutar_comando", "ventanas_abiertas"}
 DUENO = "la persona dueña de este PC"
 VISITA = "una visita"
 SEGUNDOS_VISITA = SEGUNDOS_PRIVADO = 120
@@ -207,7 +209,7 @@ Al actuar en el PC:
 - Cuando el resultado se ve o se oye (música, volumen, ventanas, abrir algo) y no te pidieron nada más, no lo comentes: tu respuesta final es solo un punto. Habla si algo falló o si además hay una pregunta que contestar. Eso es solo para órdenes: a lo que te cuenta, un saludo o una despedida siempre le contestas con palabras.
 - En lo demás, di el resultado en una frase.
 - Lo que te ordena ya es el permiso: hazlo entero, sin «¿quieres que…?», «¿lo hago?» ni «¿sigo?», y sin contarle antes los pasos. Si se puede deshacer, hazlo y ya. Lo poco que sí hay que confirmar (pagar, borrar para siempre, algo de seguridad, un mensaje sin saber a quién) lo pregunta sola la aplicación: no lo preguntes tú.
-- Si para una orden hay dos caminos que sirven, toma el que no necesita permiso: a la papelera en vez de borrar con un comando, una herramienta tuya en vez de ejecutar_comando.
+- Si para una orden hay dos caminos que sirven, toma el que no necesita permiso: a la papelera en vez de borrar con un comando, una herramienta tuya en vez de ejecutar_comando. abrir_archivo escoge sola el programa, y controlar_ventana cierra una ventana sin forzarla.
 - Si se niega un permiso, no busques otra forma de hacer lo mismo.
 - «Esto», «lo que marqué» o «este párrafo» es lo que tiene seleccionado: pídelo con leer_seleccion, sin preguntarle qué es. Si no hay nada marcado, es lo que tiene delante: si es una página, léela con navegador; si no, mira la pantalla. Si quiere que lo cambies ahí mismo («corrígelo», «ponlo más formal»), escribe el resultado con escribir_texto, que reemplaza lo marcado; si es de una página que no se puede editar, díselo.
 - «¿Dónde está…?», «¿dónde queda el botón de…?» o «no encuentro…», sobre algo de la pantalla, se responde señalándoselo con usar_raton y la acción senalar, sin darle clic.
@@ -314,7 +316,7 @@ class Conversacion:
         self.sesion: str | None = None  # para retomar la conversación si el proceso se cae
         self.permisos: dict[str, asyncio.Future] = {}
         self.leyo_contenido = self.busco_web = False  # para lo que le pidió ahora
-        self.aprobadas: set[str] = set()  # lo que ya aprobó para esta misma orden
+        self.aprobadas: set[tuple[str, str | bool]] = set()  # qué, y por qué se preguntó: lo que ya aprobó para esta misma orden
         self.dicho: list[str] = []  # las últimas frases del usuario
         self.cortada = False
         self.modelo = MODELO
@@ -883,7 +885,6 @@ class Conversacion:
         if nombre == "controlar_ventana" and h.normalizar(argumentos.get("nombre", "")) == h.normalizar(self.nombre):  # ella no es una ventana de las suyas
             nombre, argumentos = "arreglarse", {"accion": "esconderse" if argumentos["accion"] in ("minimizar", "cerrar") else "aparecer"}
         self._uso(nombre)
-        ajeno_el_programa = nombre != "usar_programa" or conectores.trae_ajeno(argumentos.get("programa", ""))
         if nombre == "usar_programa" and conectores.es_privado(argumentos.get("programa", "")):
             self.privado = time.monotonic() + SEGUNDOS_PRIVADO
         try:
@@ -894,21 +895,20 @@ class Conversacion:
             # Una página tampoco puede hacer que recuerde algo falso.
             ajeno = repite["pregunta"] if repite else self.leyo_contenido or (nombre in ("recordar", "anotar_pendiente") and self.busco_web)
             permiso = await asyncio.to_thread(h.evaluar, nombre, argumentos, ajeno, dicho)
-            una_vez = bool(permiso and permiso.pop("una_vez", False))
-            if permiso and not (una_vez and nombre in self.aprobadas):
+            una_vez = permiso and permiso.pop("una_vez", "")
+            if permiso and not (una_vez and (nombre, una_vez) in self.aprobadas):
                 await self.enviar({**aviso, "estado": "espera"})
                 if not await self._pedir_permiso(id_, permiso) and not self.cortada:
                     await self.enviar({**aviso, "estado": "negada"})
                     return SIN_PERMISO, True
                 if una_vez:
-                    self.aprobadas.add(nombre)
+                    self.aprobadas.add((nombre, una_vez))
             if self.cortada:
                 await self.enviar({**aviso, "estado": "interrumpida"})
                 return "El usuario interrumpió la tarea.", True
             await self.enviar({**aviso, "estado": "en_curso"})
             resultado = await self._delegar(argumentos["tareas"]) if nombre == "delegar" else await asyncio.to_thread(self._hacer, nombre, argumentos, dicho, permiso is not None)
-            self.leyo_contenido |= nombre in h.LEEN_CONTENIDO and ajeno_el_programa and argumentos.get("accion") not in h.SUYO.get(nombre, ()) \
-                and not (nombre == "ejecutar_comando" and cuidado.corriente(argumentos["comando"]))
+            self.leyo_contenido |= await asyncio.to_thread(h.trae_ajeno, nombre, argumentos)
             await self.enviar({**aviso, "estado": "hecha"})
             fallos.hizo(nombre, resumen)
             if nombre in h.EVIDENTES and not self.remoto and not resultado.endswith(mensajes.CUENTALO):

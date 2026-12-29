@@ -58,6 +58,7 @@ class Encargo:
     remoto: bool = False  # lo pidió desde el celular
     va: str = "Empezando"
     desde: float = field(default_factory=time.monotonic)
+    leyo_lo_suyo: bool = False  # abrió sus archivos: lo que cuente puede salir de ahí
     hecho: bool = False  # cumplió sin dejar un documento, como al ordenar una carpeta
 
     def corto(self) -> str:
@@ -168,6 +169,7 @@ async def hacer(e: Encargo, cambio, cli=None) -> tuple[str, Path | None]:
             red = nombre == "usar_programa" and conectores.usa_internet(str(dato["tool_input"].get("programa", "")))
             leyo["paginas"] |= nombre in ("WebFetch", "WebSearch", "leer_pdf") or red
             leyo["suyo"] |= nombre in LEEN_LO_SUYO or nombre == "usar_programa" and not red
+            e.leyo_lo_suyo = leyo["suyo"]
             await cambio(_DICE[nombre])
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny" if razon else "allow", "permissionDecisionReason": razon}}
 

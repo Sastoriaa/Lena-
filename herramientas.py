@@ -83,6 +83,7 @@ from raton import atajo_teclado, leer_seleccion, usar_raton
 from juegos import jugar
 from nuclear import NUCLEAR, pista
 from repaso import anotar_repaso, que_repasar
+from cuidado import EJECUTABLES
 from sistema import ZEN, abrir, multimedia as _multimedia
 from tocadiscos import TOCADISCOS
 from trucos import truco
@@ -295,9 +296,10 @@ def abrir_apunte(documento: str, pagina: int, mostrar: bool = False) -> str:
     return aparte.abrir(lambda: _en_zen(f"{p.as_uri()}#page={max(1, pagina)}") if es_pdf else abrir(p), f"{p.name} en la página {pagina}", mostrar)
 
 
-def abrir_archivo(ruta: str, mostrar: bool = False) -> str:
+def abrir_archivo(ruta: str, con: str = "", mostrar: bool = False) -> str:
     p = _existente(ruta)
-    return aparte.abrir(lambda: abrir(p), p.name, mostrar)
+    programa = sistema.con_que(p, con) if p.is_file() and (con or p.suffix.lower() not in EJECUTABLES) else ""
+    return aparte.abrir(lambda: abrir(p, programa), f"{p.name} con {programa}" if programa else p.name, mostrar)
 
 
 def escribir_archivo(ruta: str, contenido: str) -> str:
@@ -745,9 +747,9 @@ def ejecutar_comando(comando: str, motivo: str) -> str:
 # ---------- Permisos ----------
 
 NOTAS = {".txt", ".md", ".csv"}
-EJECUTABLES = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta",
-               ".msi", ".scr", ".reg", ".lnk", ".url", ".pif", ".cpl", ".dll", ".jar", ".py", ".pyw", ".rb", ".sh", ".bash", ".zsh",
-               ".fish", ".desktop", ".appimage", ".run", ".lua", ".service"}
+# Abrirlos solo los muestra
+SE_VEN = DOCUMENTOS | {".doc", ".xls", ".ppt", ".pps", ".ppsx", ".odt", ".ods", ".odp", ".rtf", ".tsv", ".json", ".log", ".srt", ".tex", ".bib", ".epub", ".heic", ".tif", ".tiff", ".svg",
+                       ".zip", ".rar", ".7z", ".ogg", ".opus", ".aac", ".webm", ".dcm", ".vcf", ".ics"}
 # Sitios a los que una dirección no puede llevarle tus datos a un desconocido.
 CONOCIDOS = ("youtube.com", "google.com", "wikipedia.org", "netflix.com", "spotify.com", "twitch.tv",
              "whatsapp.com", "instagram.com", "facebook.com", "x.com", "github.com", "claude.ai",
@@ -784,7 +786,7 @@ def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -
         return conectores.permiso(a["programa"], a["accion"], a["datos"], leyo_contenido, dicho)
     if nombre == "ejecutar_comando":
         duda = cuidado.comando(a["comando"], leyo_contenido, dicho)
-        return duda and {"titulo": "Ejecutar un comando", "motivo": f"{a['motivo']}\n{duda[0]}".strip(), "detalle": a["comando"], "una_vez": duda[1]}
+        return duda and {"titulo": "Ejecutar un comando", "motivo": f"{a['motivo']}\n{duda[0]}".strip(), "detalle": a["comando"], "una_vez": duda[0] if duda[1] else ""}
     if nombre == "escribir_archivo":
         p = ruta_permitida(a["ruta"])
         if p.suffix.lower() not in EJECUTABLES or not leyo_contenido:
@@ -856,7 +858,7 @@ def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -
         return {"titulo": "Enviar a la papelera", "motivo": "", "detalle": str(_existente(a["ruta"]))}
     if nombre == "abrir_archivo":
         p = _existente(a["ruta"])
-        if leyo_contenido and p.is_file() and p.suffix.lower() not in DOCUMENTOS and not trabajos.es_el_que_pidio(p, dicho):
+        if leyo_contenido and p.is_file() and p.suffix.lower() not in SE_VEN and not trabajos.es_el_que_pidio(p, dicho):
             return {"titulo": "Abrir un archivo que puede ejecutar código", "motivo": "",
                     "detalle": str(p)}
     if nombre == "abrir_web" and leyo_contenido and not _es_conocida(_url(a["url"])):
@@ -950,6 +952,18 @@ LEEN_CONTENIDO = {"leer_archivo", "ejecutar_comando", "ver_pantalla", "leer_port
                   "cierre_del_dia", "historia", "lectura", "leer_seleccion", "navegador", "usar_programa"}
 # Aunque lean, esto lo escribió esa persona: no hay por qué desconfiar de lo que traen.
 SUYO = {"historia": ("empezar", "anotar", "borrar", "escribir"), "lectura": ("empezar", "voy_por", "comentar", "terminar", "ver", "en_voz_alta")}
+
+
+def trae_ajeno(nombre: str, a: dict) -> bool:
+    """Si lo que devolvió pudo escribirlo otra persona."""
+    if nombre not in LEEN_CONTENIDO or a.get("accion") in SUYO.get(nombre, ()):
+        return False
+    if nombre == "usar_programa":
+        return conectores.trae_ajeno(a.get("programa", ""))
+    if nombre == "ejecutar_comando":
+        rutas = re.findall(r"(?:[A-Za-z]:\\|/(?=home/))[^'\"|;<>*?\n]+", a["comando"])
+        return cuidado.trae_texto(a["comando"]) and (cuidado.de_afuera(a["comando"]) or any(sistema.bajado(Path(r.strip())) for r in rutas))
+    return nombre != "leer_archivo" or sistema.bajado(ruta_permitida(a["ruta"]))
 
 
 def _def(funcion, descripcion: str, **campos) -> dict:
@@ -1071,7 +1085,8 @@ DEFINICIONES = [
     _def(abrir_aplicacion, "Abre un programa instalado en el PC.", nombre="Nombre del programa"),
     _def(abrir_web, "Abre una dirección en el navegador del usuario. No devuelve su contenido.",
          url="Dirección web completa", mostrar=_VERLO),
-    _def(abrir_archivo, "Abre un archivo o carpeta con su programa habitual.", ruta=_RUTA, mostrar=_VERLO),
+    _def(abrir_archivo, "Abre un archivo o carpeta. El programa se escoge solo (Word, Excel, Zen…): no averigües con cuál se abre.", ruta=_RUTA,
+         con="El programa, solo si dijo con cuál, como VLC o Bloc de notas. Si no, vacío.", mostrar=_VERLO),
     _def(escribir_archivo, "Crea un archivo de texto o reemplaza todo su contenido. Para modificar uno, léelo antes y conserva "
          "lo que no cambia. La versión anterior queda guardada.",
          ruta=_RUTA, contenido="Texto completo del archivo"),

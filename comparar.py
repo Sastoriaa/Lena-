@@ -244,7 +244,7 @@ def pagina(_: Request) -> Response:
 
 def _voz_de_lena() -> str:
     voz = json.loads((DATOS / "ajustes.json").read_text(encoding="utf-8")).get("voz", "")
-    return voz if voz in nube.BILINGUES and nube.CLAVE.exists() else nube.respaldo()
+    return voz if voz in nube.BILINGUES and nube.CLAVE.exists() else nube.respaldo("en")
 
 
 def estado() -> dict:

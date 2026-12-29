@@ -95,7 +95,7 @@ import voz
 import vuelta
 from cerebro import Conversacion, instrucciones
 from oido import Atencion, separar_nombre
-from voz import Voz
+from voz import QUEDA, TROPIEZOS, Voz
 
 USO = {"input_tokens": 10, "output_tokens": 5}
 DE_VERDAD, FALSOS = comun.DATOS, Path(tempfile.mkdtemp(prefix="lena-pruebas-"))
@@ -3270,9 +3270,10 @@ class VozNube(unittest.IsolatedAsyncioTestCase):
                 v("es-MX-Ximena:DragonHDLatestNeural"), v("en-US-JennyNeural"),
                 v("en-US-EvelynMultilingualNeural")]).encode()
 
-        def decir(_, ssml):
+        def decir(_, ssml, muestras):
+            self.assertEqual(muestras, 48_000)  # la calidad que da una de un solo idioma
             dichos.append(ssml)
-            return bytes(4800) + b"\0\x20" * 2400, [[0.1, 21], [0.15, 2]]
+            return bytes(9600) + b"\0\x20" * 4800, [[0.1, 21], [0.15, 2]]
 
         dichos = []
         carpeta = h.CASA / f"asistente-prueba-{uuid.uuid4().hex}"
@@ -3437,7 +3438,7 @@ class VozNube(unittest.IsolatedAsyncioTestCase):
         for ruido in ("laugh", "chuckl", "sigh", "giggl", "gasp"):
             self.assertNotIn(ruido, " ".join(nube._ANIMO_FISH.values()))
 
-    async def test_evelyn_cubre_a_paula_y_dice_lo_privado(self):
+    async def test_otra_cubre_a_paula_y_dice_lo_privado(self):
         dichas, enviados = [], []
 
         async def enviar(m):
@@ -3449,25 +3450,92 @@ class VozNube(unittest.IsolatedAsyncioTestCase):
                 raise fallo
             return b""
         voz = Voz(enviar)
-        voz.elegida, evelyn = nube.PAULA, nube.RESPALDO
-        with mock.patch.object(nube, "sintetizar", crear), mock.patch.object(nube, "respaldo", return_value=evelyn), \
+        voz.elegida = nube.PAULA
+        with mock.patch.object(nube, "sintetizar", crear), mock.patch.object(nube, "leer_clave", return_value={"servicio": "azure"}), \
                 mock.patch.object(natural, "disponibles", return_value=[]):
             fallo = None
-            await voz._hablar("a")
-            voz.reservar()
-            await voz._hablar("a")
-            self.assertEqual(dichas, [nube.PAULA, evelyn])
-            voz.soltar()
-            self.assertLessEqual(voz._reservada - time.monotonic(), 30)
-            voz._reservada = 0.0
-            voz.soltar()  # sin nada privado no la vuelve a apartar
-            self.assertEqual(voz._reservada, 0.0)
+            await voz._hablar("Hola, ya quedó.")
+            await voz._hablar("Hola, ya quedó.", privada=True)
+            await voz._hablar("You have two emails.", privada=True)
+            voz.cubre = "es-CO-SalomeNeural"  # la que él escoja, menos en inglés, que no lo habla
+            await voz._hablar("Hola, ya quedó.", privada=True)
+            await voz._hablar("You have two emails.", privada=True)
+            self.assertEqual(dichas, [nube.PAULA, nube.CUBRE, nube.RESPALDO, "es-CO-SalomeNeural", nube.RESPALDO])
+            fallo = nube.Pasajero("sin red")  # un tropiezo no la quita diez minutos, ni sale en la ventana
+            for espera in (*TROPIEZOS, TROPIEZOS[-1]):
+                voz._descanso.clear()
+                await asyncio.gather(*(voz._hablar("Hola.") for _ in range(3)))
+                self.assertAlmostEqual(voz._descanso[nube.PAULA] - time.monotonic(), espera, delta=2)
+            voz._descanso.clear()
+            fallo = None
+            await voz._hablar("Hola.")
+            self.assertEqual((dichas[-1], voz._tropiezos, enviados), (nube.PAULA, {}, []))
             fallo = h.Rechazada("sin saldo")
             with self.assertLogs(level="WARNING"):
-                await asyncio.gather(*(voz._hablar("a") for _ in range(3)))
-            await voz._hablar("a")
-            self.assertEqual(dichas[-1], evelyn)
+                await asyncio.gather(*(voz._hablar("Hola.") for _ in range(3)))
+            await voz._hablar("Hola.")
+            self.assertEqual(dichas[-1], "es-CO-SalomeNeural")
             self.assertEqual(len(enviados), 1)  # fallaron tres a la vez y avisa una
+
+    def test_paula_vuelve_apenas_termina_lo_privado(self):
+        v = Voz(None)
+        self.assertFalse(v.privada())
+        v.empezar()
+        v.reservar()
+        self.assertTrue(v.privada())
+        v.soltar()
+        self.assertFalse(v.privada())  # un aviso o algo que se le ocurre ya lo dice Paula
+        v.empezar()  # le habló enseguida: puede ser de lo mismo
+        self.assertTrue(v.privada())
+        v.soltar()
+        v.empezar()
+        self.assertFalse(v.privada())  # pero no se queda pegada en toda la charla
+        v.reservar()
+        v.soltar()
+        v.empezar()
+        v.otra_cosa()  # le pidió música
+        self.assertFalse(v.privada())
+        v.reservar()
+        v.otra_cosa()  # en la misma respuesta leyó un correo y puso música
+        self.assertTrue(v.privada())
+        v.soltar()
+        v._acabo -= QUEDA + 1
+        v.empezar()
+        self.assertFalse(v.privada())
+        v._acabo, v._suena_hasta, v._privada = time.monotonic() - 60, time.monotonic() - 1, True  # una respuesta larga, que acaba de callarse
+        v.empezar()
+        self.assertTrue(v.privada())
+
+    async def test_lo_privado_se_pide_de_a_varias_frases(self):
+        pedidas, enviados = [], []
+
+        async def enviar(m):
+            enviados.append(m)
+
+        async def audio(texto, animo, privada=False):
+            pedidas.append((texto, privada))
+            return b"", 5.0, b""
+        v = Voz(enviar)
+        v.elegida = nube.PAULA
+        v._audio = audio
+        v.reservar()
+        largas = [f"Frase {n} {'x' * 100}." for n in range(4)]
+        v.recibir("Te escribió Ana. Dice que sí. Y pregunta a qué hora. " + " ".join(largas) + " ")
+        v.recibir("Qué pesar. ", "triste")
+        v.terminar()
+        v.soltar()
+        v.recibir("Esto ya es otra cosa. ")
+        self.assertEqual(v.faltan, 9)
+        tarea = asyncio.create_task(v.trabajar())
+        for _ in range(200):
+            if not v.faltan:
+                break
+            await asyncio.sleep(0.01)
+        tarea.cancel()
+        self.assertEqual(sorted(p for p in pedidas if p[1]), sorted([("Te escribió Ana.", True), (f"Dice que sí. Y pregunta a qué hora. {largas[0]}", True),
+                                                                     (" ".join(largas[1:3]), True), (largas[3], True), ("Qué pesar.", True)]))
+        self.assertIn(("Esto ya es otra cosa.", False), pedidas)
+        self.assertEqual((len(enviados), enviados[-1]["faltan"]), (6, 0))
 
     async def test_paula_prepara_varias_a_la_vez_y_suenan_en_orden(self):
         enviados, juntas, tope = [], 0, 0
@@ -4571,12 +4639,20 @@ class Servidor(unittest.TestCase):
                 terminar(**bien)
 
     def test_paula_solo_se_aparta_al_leer_algo_privado(self):
-        a, ahora = self.asistente, time.monotonic()
+        a = self.asistente
         for nombre, aparta in (("enviar_whatsapp", False), ("buscar_archivos", False), ("archivos_seleccionados", False),
-                               ("convertir_a_pdf", False), ("gmail", True), ("leer_archivo", True), ("ver_pantalla", True)):
-            a.voz._reservada = 0.0
+                               ("convertir_a_pdf", False), ("gmail", True), ("leer_archivo", True), ("ver_pantalla", True),
+                               ("ventanas_abiertas", False), ("ejecutar_comando", False), ("navegador", False), ("calendario", True)):
+            a.voz._privada, a.voz._acabo = False, 0.0
             asyncio.run(a._de_la_charla({"tipo": "accion", "id": "1", "nombre": nombre, "resumen": "", "estado": "en_curso"}))
-            self.assertIs(a.voz._reservada > ahora, aparta, nombre)
+            self.assertIs(a.voz.privada(), aparta, nombre)
+        for privado in (False, True):
+            a.voz._privada = False
+            with mock.patch.object(a.voz, "encolar") as dice:
+                dice.side_effect = lambda *_: dichas.append(a.voz.privada())
+                dichas = []
+                asyncio.run(a.avisar(servidor.avisos.Aviso("x", "Ya bajó.", privado=privado), True))
+            self.assertEqual((dichas, a.voz.privada()), ([privado], False))
 
     def test_contesta_en_ingles_y_las_marcas_no_se_ven(self):
         with tempfile.TemporaryDirectory() as carpeta, mock.patch.object(servidor, "AJUSTES", Path(carpeta) / "a.json"), \

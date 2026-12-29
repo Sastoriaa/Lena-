@@ -24,6 +24,7 @@ _EN = set("""the an of to and or in on at for with from by your you i my we our 
 
 FRASES = {
     "Hola, ahora hablo con esta voz.": "Hey, this is how I sound now.",
+    "Hola, con esta voz te leo los correos y los documentos.": "Hey, this is the voice I use to read your emails and documents.",
     "Estoy esperando que confirmes algo en mi ventana.": "I'm waiting for you to confirm something in my window.",
     "Algo falló por dentro.": "Something went wrong on my end.",
     "Se cortó la conexión con Claude. Inténtalo otra vez.": "I lost my connection to Claude. Try again.",

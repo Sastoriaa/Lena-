@@ -60,7 +60,7 @@ class Solos(unittest.TestCase):
                 self.assertEqual(conectores.recados(), [])
                 escribir_json(t / "r/libro.json", {"texto": "Ya está.", "contexto": "terminó"})
                 escribir_json(t / "r/otro.json", {"texto": "Hola"})
-                self.assertEqual(conectores.recados(), [{"texto": "Ya está.", "contexto": "terminó", "archivo": ""}])
+                self.assertEqual(conectores.recados(), [{"texto": "Ya está.", "contexto": "terminó", "archivo": "", "privado": True}])
                 self.assertEqual(conectores.recados(), [])
 
 

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import hyprland
-from comun import Rechazada, correr, programa
+from comun import Rechazada, correr, normalizar, programa
 
 NOMBRE = "Linux"
 CONSOLA = "bash"
@@ -71,9 +71,30 @@ def abrir_app(cual: str) -> None:
     lanzar("gio", "launch", cual)
 
 
-def abrir(que: str | Path) -> None:
-    """Un archivo, una carpeta o una dirección, con el programa de siempre."""
-    lanzar("xdg-open", que)
+def con_que(_p: Path, con: str = "") -> str:
+    """El programa que pidió, si pidió alguno. Aquí el sistema siempre sabe con cuál abrir lo demás."""
+    if not con:
+        return ""
+    buscado, hay = normalizar(con), aplicaciones()
+    if cual := min((n for n in hay if buscado in normalizar(n)), key=len, default=""):
+        return cual
+    raise Rechazada(f"No encontré un programa llamado «{con}».")
+
+
+def abrir(que: str | Path, con: str = "") -> None:
+    """Un archivo, una carpeta o una dirección. Sin `con`, con el programa de siempre."""
+    if con:
+        lanzar("gio", "launch", aplicaciones()[con_que(Path(que), con)], que)
+    else:
+        lanzar("xdg-open", que)
+
+
+def bajado(p: Path) -> bool:
+    """Si vino de internet, y pudo escribirlo cualquiera. Los navegadores le dejan una marca."""
+    with contextlib.suppress(OSError):
+        if "user.xdg.origin.url" in os.listxattr(p):
+            return True
+    return p.is_relative_to(carpetas().get("Descargas", p))
 
 
 def a_la_papelera(p: Path) -> None:

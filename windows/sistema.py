@@ -12,6 +12,8 @@ from ctypes import wintypes
 from pathlib import Path
 
 from comun import SIN_VENTANA, Rechazada, correr, powershell
+from con_que import abrir_con, con_que
+from cuidado import EJECUTABLES
 
 NOMBRE = "Windows"
 CONSOLA = "PowerShell"
@@ -57,9 +59,20 @@ def abrir_app(cual: str) -> None:
     subprocess.Popen(["explorer.exe", "shell:AppsFolder\\" + cual])
 
 
-def abrir(que: str | Path) -> None:
-    """Un archivo, una carpeta o una dirección, con el programa de siempre."""
-    os.startfile(que)
+def abrir(que: str | Path, con: str = "") -> None:
+    """Un archivo, una carpeta o una dirección. Sin `con`, con el programa de siempre."""
+    if isinstance(que, Path) and que.is_file() and (con or que.suffix.lower() not in EJECUTABLES) and (cual := con_que(que, con)):
+        abrir_con(que, cual)
+    else:
+        os.startfile(que)
+
+
+def bajado(p: Path) -> bool:
+    """Si vino de internet, y pudo escribirlo cualquiera. Los navegadores le dejan una marca al lado."""
+    with contextlib.suppress(OSError):
+        if re.search(r"ZoneId=[34]", Path(f"{p}:Zone.Identifier").read_text(encoding="utf-8", errors="replace")):
+            return True
+    return p.is_relative_to(carpetas().get("Descargas", p))
 
 
 def a_la_papelera(p: Path) -> None:

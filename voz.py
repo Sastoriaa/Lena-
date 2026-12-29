@@ -35,6 +35,9 @@ def _silencio() -> bytes:
 
 
 CEDE = 15 * 60  # segundos: lo más que se aguanta una respuesta porque le están hablando
+QUEDA = 12      # segundos: si le hablan antes de eso, después de leer algo privado, puede ser de lo mismo
+JUNTAS = 250    # letras: lo privado se pide de a varias frases, que suena más seguido, y Azure gratis solo acepta veinte pedidos por minuto
+TROPIEZOS = (20, 60, 300)  # segundos sin insistir con una voz que falló por la conexión, según cuántas veces van seguidas
 
 
 class Voz:
@@ -45,7 +48,12 @@ class Voz:
         self.idioma = "es"        # en el que contesta; decide cuando una frase no da pistas
         self.elegida = ""         # una de Supertonic («pc-…») o de internet; vacío usa la básica
         self._descanso = {}       # por cada voz que falló, hasta cuándo no insistir con ella
-        self._reservada = 0.0     # hasta cuándo no decir nada con Fish Audio
+        self._tropiezos = {}      # por cada voz, cuántas veces seguidas falló por la conexión
+        self.cubre = ""           # la que dice lo privado, si él escogió una; si no, la que diga nube.py
+        self._privada = False     # lo que contesta sale de algo privado: no se le manda a Fish Audio
+        self._acabo = 0.0         # cuándo terminó de contestar eso; 0 si va en la mitad
+        self._sigue = False       # esta respuesta es a lo que preguntó justo después: también puede traer algo de eso
+        self._guardada = None     # la que sacó de la cola y toca después
         self._a_la_vez = asyncio.Semaphore(4)  # Fish Audio acepta cinco
         self.turno = 0            # cambia al callar; la interfaz descarta audio de turnos viejos
         self._suena_hasta = 0.0   # cuándo termina de sonar lo ya enviado
@@ -64,9 +72,12 @@ class Voz:
         if self.elegida.startswith("pc-"):
             await asyncio.to_thread(natural.preparar)
         while True:
-            turno, texto, animo, gesto, adelanto = await self._cola.get()
+            siguiente, self._guardada = self._guardada or await self._cola.get(), None
+            turno, texto, animo, gesto, adelanto, privada = siguiente
             if turno == self.turno:
-                listo = await (adelanto or self._audio(texto, animo))
+                if privada and time.monotonic() < self._suena_hasta:
+                    texto = self._juntar(siguiente)
+                listo = await (adelanto or self._audio(texto, animo, privada))
                 limite = time.monotonic() + CEDE
                 while self.espera() and turno == self.turno and time.monotonic() < limite:
                     await asyncio.sleep(0.1)
@@ -80,13 +91,25 @@ class Voz:
                                    "animo": animo, "gesto": gesto, "boca": base64.b64encode(labios).decode(),
                                    "wav": base64.b64encode(audio).decode()})
 
+    def _juntar(self, primera: tuple) -> str:
+        """Esa frase y las que ya esperan detrás con el mismo ánimo. La primera de todas va sola, para no demorarse en empezar."""
+        turno, texto, animo, _, _, _ = primera
+        while not self._cola.empty():
+            otra = self._cola.get_nowait()
+            if otra[0] != turno or otra[2] != animo or otra[3] or not otra[5] or len(texto) + len(otra[1]) > JUNTAS:
+                self._guardada = otra
+                break
+            texto += " " + otra[1]
+            self.faltan -= 1
+        return texto
+
     async def _adelantar(self, turno: int, texto: str, animo: str) -> tuple[bytes, float, bytes] | None:
         async with self._a_la_vez:
             return await self._audio(texto, animo) if turno == self.turno else None
 
-    async def _audio(self, texto: str, animo: str) -> tuple[bytes, float, bytes]:
+    async def _audio(self, texto: str, animo: str, privada: bool = False) -> tuple[bytes, float, bytes]:
         """Nunca falla: si se cayera aquí, dejaría mudas todas las frases siguientes."""
-        for crear in (lambda: self._hablar(texto, animo), lambda: asyncio.to_thread(self.sintetizar, texto)):
+        for crear in (lambda: self._hablar(texto, animo, privada), lambda: asyncio.to_thread(self.sintetizar, texto)):
             try:
                 audio = await crear()
                 return audio, _duracion(audio), await asyncio.to_thread(boca.movimiento, audio)
@@ -94,19 +117,24 @@ class Voz:
                 logging.exception("Una frase se quedó sin audio")
         return _silencio(), 0.1, b""  # al sonar, la interfaz avisa que terminó
 
-    async def _hablar(self, texto: str, animo: str = "normal") -> bytes:
+    async def _hablar(self, texto: str, animo: str = "normal", privada: bool = False) -> bytes:
         idioma = idiomas.detectar(texto, self.idioma)
         _, ritmo, tono, _ = animos.ANIMOS[animo]
         velocidad = round(self.velocidad * ritmo, 2)
-        for voz in await asyncio.to_thread(self._por_orden):
+        for voz in await asyncio.to_thread(self._por_orden, idioma, privada):
             if time.monotonic() < self._descanso.get(voz, 0) or not nube.habla(voz, idioma):
                 continue
             try:
                 if voz.startswith("pc-"):
                     return await asyncio.to_thread(self._natural, texto, voz, velocidad, idioma)
-                return await asyncio.to_thread(nube.sintetizar, texto, voz, velocidad, idioma, tono, animo)
-            except nube.MuySeguido:
-                self._descanso[voz] = time.monotonic() + 20
+                audio = await asyncio.to_thread(nube.sintetizar, texto, voz, velocidad, idioma, tono, animo)
+                self._tropiezos.pop(voz, None)
+                return audio
+            except nube.Pasajero as e:
+                if time.monotonic() > self._descanso.get(voz, 0):  # si no, es que fallaron varias a la vez
+                    van = self._tropiezos[voz] = self._tropiezos.get(voz, 0) + 1
+                    self._descanso[voz] = time.monotonic() + TROPIEZOS[min(van, len(TROPIEZOS)) - 1]
+                    logging.info("Voz %s: %s", voz, e)
             except (Rechazada, OSError, ValueError) as e:
                 logging.warning("Voz %s: %s", voz, e)
                 avisado = time.monotonic() < self._descanso.get(voz, 0)  # fallaron varias frases a la vez
@@ -117,35 +145,48 @@ class Voz:
                 logging.exception("Voz %s", voz)
         return await asyncio.to_thread(self.sintetizar, texto)  # la básica, que solo habla español
 
-    def _por_orden(self) -> list[str]:
+    def _por_orden(self, idioma: str = "es", privada: bool = False) -> list[str]:
         """Las voces con que se intenta cada frase, antes de la básica."""
         if not self.elegida or self.elegida.startswith("pc-"):
             return [self.elegida] * bool(self.elegida)
         lista = [self.elegida]
         if self.elegida.startswith(nube.FISH):
-            lista = [self.elegida] * (time.monotonic() > self._reservada) + [nube.respaldo()]
+            lista = [self.elegida] * (not privada) + [nube.respaldo(idioma, self.cubre)]
         return [v for v in lista if v] + [natural.RESPALDO] * bool(natural.disponibles())
 
     def reservar(self) -> None:
         """Lo que viene sale de sus correos, su calendario o un documento. Fish Audio puede entrenar con lo que recibe, así
         que esa respuesta no se le manda."""
-        if time.monotonic() > self._reservada:
-            logging.info("Voz: paso a la de respaldo por algo privado")
-        self._reservada = time.monotonic() + 180
+        if not self.privada():
+            logging.info("Voz: paso a la que cubre, por algo privado")
+        self._privada, self._acabo, self._sigue = True, 0.0, False
 
     def soltar(self) -> None:
-        """Terminó esa respuesta. Queda un momento más, por si pregunta algo de lo mismo."""
-        self._reservada = min(self._reservada, time.monotonic() + 30)
+        """Terminó esa respuesta: vuelve la de siempre."""
+        self._privada, self._acabo, self._sigue = self._privada and not self._sigue, time.monotonic(), False
+
+    def empezar(self) -> None:
+        """Va a contestar otra cosa. Si le habló enseguida de algo privado, puede ser de lo mismo, aunque ya no lo vuelva a abrir."""
+        self._sigue = self._privada and time.monotonic() < max(self._acabo, self._suena_hasta) + QUEDA
+        self._privada, self._acabo = self._sigue, 0.0
+
+    def otra_cosa(self) -> None:
+        """Lo que le pidió ahora no tiene que ver con lo privado de antes."""
+        self._privada, self._sigue = self._privada and not self._sigue, False
+
+    def privada(self) -> bool:
+        return self._privada and not self._acabo
 
     def _natural(self, texto: str, voz: str, velocidad: float, idioma: str) -> bytes:
         return natural.sintetizar(texto, voz, velocidad, self._suena_hasta - time.monotonic(), idioma)
 
     async def preparar(self) -> None:
         if self.elegida and not self.elegida.startswith("pc-"):
-            await asyncio.to_thread(nube.preparar, self.elegida)
+            await asyncio.to_thread(nube.preparar, self.elegida, self.idioma, self.cubre)
 
     def reintentar(self) -> None:
         self._descanso.clear()
+        self._tropiezos.clear()
 
     @staticmethod
     def _cargar():
@@ -183,15 +224,15 @@ class Voz:
         self.encolar(texto, self._animo, self._estrena)
         self._estrena = False
 
-    def encolar(self, texto: str, animo: str = "normal", gesto: bool = False) -> None:
-        """Lo dice de corrido, sin partirlo en frases. `gesto`: además lo actúa con el cuerpo."""
+    def encolar(self, texto: str, animo: str = "normal", gesto: bool = False, privada: bool = False) -> None:
+        """Lo dice de corrido, sin partirlo en frases. `gesto`: además lo actúa con el cuerpo. `privada`: con la voz que cubre."""
         texto = re.sub(r"\s*\bxd+\b", "", texto, flags=re.I)  # se oiría deletreado
         if re.search(r"\w", texto):
             self.faltan += 1
-            texto, adelanto = texto.strip(), None
-            if self.elegida.startswith(nube.FISH):  # se van pidiendo varias frases a la vez, y así no hay pausas entre ellas
+            texto, adelanto, privada = texto.strip(), None, privada or self.privada()
+            if self.elegida.startswith(nube.FISH) and not privada:  # se van pidiendo varias frases a la vez, y así no hay pausas entre ellas
                 adelanto = asyncio.create_task(self._adelantar(self.turno, texto, animo))
-            self._cola.put_nowait((self.turno, texto, animo, gesto, adelanto))
+            self._cola.put_nowait((self.turno, texto, animo, gesto, adelanto, privada))
 
     def callar(self) -> None:
         self.turno += 1

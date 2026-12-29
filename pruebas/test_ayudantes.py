@@ -70,7 +70,8 @@ class QuienPiensa(ConAyudantes):
 class Reparte(ConAyudantes):
     async def test_lo_hace_el_pequeno_y_vuelve_a_ella(self):
         self.preparar(("delegar", {"tareas": [LEE]}), ("leer_archivo", {"ruta": "uno.txt"}))
-        await self.charla._claude("¿de qué habla el archivo uno?")
+        with mock.patch.object(cerebro.h.sistema, "bajado", return_value=True):
+            await self.charla._claude("¿de qué habla el archivo uno?")
         suyos = [p for p in self.falso.pedidos if "haiku" in p["model"]]
         self.assertEqual(self.ejecuto, ["leer_archivo"])
         self.assertIn(LEE["que"], json.dumps(suyos[0]["messages"], ensure_ascii=False))
