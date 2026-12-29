@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -19,6 +21,7 @@ import nuclear
 from comun import Rechazada
 from nuclear import NUCLEAR, pista
 
+NODE = shutil.which("node") or next((str(x) for x in Path.home().glob(".lena/programas/Node/node.exe")), None)
 
 def p(id_: str, titulo: str = "", quien: str = "Feid") -> dict:
     return pista(id_, titulo or id_, [quien])
@@ -29,10 +32,12 @@ class Falso:
 
     def __init__(self):
         self.items, self.va, self.estado, self.repite, self.listas, self.n, self.malas = [], 0, "stopped", "off", {}, 0, set()
+        self.lentas, self.asi, self.segundo = set(), None, 9  # `asi`: el orden con el aleatorio puesto
 
     def _nuevos(self, tracks):
         self.n += len(tracks)
-        return [{"id": f"i{self.n - len(tracks) + k}", "track": t, "status": "error" if t["source"]["id"] in self.malas else "success"} for k, t in enumerate(tracks)]
+        como = lambda id_: "error" if id_ in self.malas else "loading" if id_ in self.lentas else "success"
+        return [{"id": f"i{self.n - len(tracks) + k}", "track": t, "status": como(t["source"]["id"])} for k, t in enumerate(tracks)]
 
     def __call__(self, _herramienta, _segundos=15, *, method, params):
         r = getattr(self, method.replace(".", "_"))(**params)
@@ -40,9 +45,18 @@ class Falso:
 
     def Queue_clearQueue(self): self.items, self.va, self.estado = [], 0, "stopped"
     def Queue_addToQueue(self, tracks): self.items += self._nuevos(tracks)
-    def Queue_addAt(self, tracks, index): self.items[index:index] = self._nuevos(tracks)
-    def Queue_removeByIds(self, ids): self.items = [i for i in self.items if i["id"] not in ids]
-    def Queue_getQueue(self): return {"items": self.items, "currentIndex": self.va}
+
+    def Queue_addAt(self, tracks, index):
+        self.va += len(tracks) * (index <= self.va and bool(self.items))
+        self.items[index:index] = self._nuevos(tracks)
+
+    def Queue_removeByIds(self, ids):
+        self.va -= sum(i["id"] in ids for i in self.items[:self.va])
+        self.items = [i for i in self.items if i["id"] not in ids]
+
+    def Queue_addNext(self, tracks): self.Queue_addAt(tracks, self.va + 1)
+    def Queue_goToId(self, id): self.va = [i["id"] for i in self.items].index(id)
+    def Queue_getQueue(self): return {"items": self.items, "currentIndex": self.va} | ({"playOrder": {"itemIds": self.asi, "currentIndex": self.asi.index(self.items[self.va]["id"])}} if self.asi else {})
     def Queue_getCurrentItem(self): return self.items[self.va] if self.items else None
     def Queue_goToIndex(self, index): self.va = index
     def Queue_goToNext(self): self.va = min(self.va + 1, len(self.items) - 1)
@@ -53,7 +67,7 @@ class Falso:
     def Playback_play(self): self.estado = "playing" if self.items and self.items[self.va]["status"] == "success" else "stopped"
     def Playback_pause(self): self.estado = "paused"
     def Playback_seekTo(self, seconds): self.segundo = seconds
-    def Playback_getState(self): return {"status": self.estado, "seek": 9, "duration": 200}
+    def Playback_getState(self): return {"status": self.estado, "seek": self.segundo, "duration": 200}
     def Playlists_getIndex(self): return [{"id": k, "name": k} for k in self.listas]
     def Playlists_createPlaylist(self, name): self.listas[name] = []; return name
     def Playlists_getPlaylist(self, id): return {"items": self.listas[id]}
@@ -66,7 +80,7 @@ class ConNuclear(unittest.TestCase):
         self.falso, self.parecidas = Falso(), []
         NUCLEAR.__init__()
         NUCLEAR.parecidas = lambda de: self.parecidas
-        self.anuncio = NUCLEAR._anuncio = mock.Mock(**{"quitar.return_value": None})  # que no salga en tu panel de volumen
+        self.anuncio = NUCLEAR._anuncio = mock.Mock(**{"quitar.return_value": None, "tiene.return_value": True})  # que no salga en tu panel de volumen
         self.addCleanup(NUCLEAR.__init__)
         self.addCleanup(lambda: setattr(NUCLEAR, "parecidas", catalogo.parecidas))
 
@@ -84,7 +98,7 @@ class ConNuclear(unittest.TestCase):
 
     def terminar(self):
         """Que lo que dejó andando no le toque nada a la prueba siguiente."""
-        NUCLEAR._puerta = ""
+        NUCLEAR._puerta, NUCLEAR._oculto = "", False
         NUCLEAR._novedad.set()
         for hilo in threading.enumerate():
             if hilo.name in ("la cola", "lo que suena"):
@@ -159,21 +173,189 @@ class LaCola(ConNuclear):
             NUCLEAR.cuidar()
         self.assertEqual((self.falso.va, self.falso.estado), (2, "playing"))
 
-    def test_sin_cola_lo_dice(self):
-        with self.assertRaisesRegex(Rechazada, "No hay una cola"):
-            h.cola_de_musica("ver", [])
+    def test_si_fallan_varias_seguidas_descansa_y_no_se_come_la_cola(self):
+        self.poner("a", *"bcdefghi")
+        self.falso.items[1:] = [i | {"status": "error"} for i in self.falso.items[1:]]
+        self.falso.va, self.falso.estado = 1, "stopped"
+        with self.assertLogs(level="WARNING"):
+            for _ in range(8):
+                NUCLEAR.cuidar()
+        self.assertEqual(self.falso.va, 1 + nuclear.OTRAS)
+
+    def test_la_que_nunca_termina_de_cargar_se_salta(self):
+        self.poner(*"abcde")
+        self.falso.items[1]["status"], self.falso.va, self.falso.estado = "loading", 1, "stopped"
+        NUCLEAR.cuidar()
+        self.assertEqual(self.falso.va, 1)  # apenas empezó
+        NUCLEAR._carga = "b", NUCLEAR._carga[1] - nuclear.CARGANDO - 1
+        with self.assertLogs(level="WARNING"):
+            NUCLEAR.cuidar()
+        self.assertEqual((self.falso.va, self.falso.estado), (2, "playing"))
+
+    def test_con_el_aleatorio_mira_lo_que_de_verdad_sigue(self):
+        self.poner(*"abcd")
+        self.falso.asi, self.falso.va = ["i3", "i2", "i0", "i1"], 0  # va por la «a», que en ese orden es la tercera: solo sigue la «b»
+        self.assertEqual([i["track"]["title"] for i in NUCLEAR.orden()[0]], ["d", "c", "a", "b"])
+        dice = h.cola_de_musica("ver", [])
+        self.assertIn("Siguen 1:\n1. «b»", dice)
+        self.parecidas = [p("z")]
+        self.falso.asi = None
+        self.falso.va = 3
+        h.controlar_sonido("siguiente")  # en la última, primero le busca parecidas
+        self.assertEqual((self.ids()[-1], self.falso.va), ("z", 4))
+
+    def test_sin_cola_dice_como_poner_una_lista_revuelta(self):
+        for accion in ("ver", "revolver"):
+            with self.assertRaisesRegex(Rechazada, "No hay una cola.*poner_musica"):
+                h.cola_de_musica(accion, [])
 
 
 class ElControl(ConNuclear):
-    def test_si_falla_suena_en_el_tocadiscos_y_no_lo_intenta_en_un_rato(self):
+    PRIDE = canciones.Cancion("PRIDE.", "Kendrick Lamar", "abc")
+
+    def test_si_falla_lo_dice_y_nunca_abre_youtube_music(self):
         self.falso.malas = {"abc"}
-        pride = canciones.Cancion("PRIDE.", "Kendrick Lamar", "abc")
-        with mock.patch.object(canciones, "buscar", return_value=(pride, True)), mock.patch.object(h.TOCADISCOS, "poner") as poner, \
-                mock.patch.object(h.TOCADISCOS, "esperar", return_value=True), self.assertLogs(level="WARNING"):
-            self.assertEqual(h.poner_musica("pride"), "Está sonando «PRIDE.», de Kendrick Lamar.")
-        self.assertIn("v=abc", poner.call_args.args[0])
-        self.assertEqual(self.falso.items, [])  # que no queden sonando las dos
-        self.assertFalse(NUCLEAR.sirve())
+        with mock.patch.object(canciones, "buscar", return_value=(self.PRIDE, True)), mock.patch.object(h.TOCADISCOS, "poner") as poner, self.assertLogs(level="WARNING"):
+            with self.assertRaisesRegex(Rechazada, "No puse otra"):
+                h.poner_musica("pride")
+            poner.assert_not_called()
+            self.assertEqual(self.falso.items, [])
+            self.falso.malas = set()
+            self.assertEqual(h.poner_musica("pride"), "Está sonando «PRIDE.», de Kendrick Lamar.")  # y la próxima lo intenta de una
+        with mock.patch.object(canciones, "buscar", return_value=(self.PRIDE, True)), mock.patch.object(nuclear, "se_puede", lambda: False), \
+                mock.patch.object(h.TOCADISCOS, "poner") as poner, mock.patch.object(h.TOCADISCOS, "esperar", return_value=True):
+            h.poner_musica("pride")
+        self.assertIn("v=abc", poner.call_args.args[0])  # en un PC sin Nuclear, sí
+
+    def test_si_se_demora_no_la_quita_y_suena_sola(self):
+        self.falso.lentas = {"abc"}
+        with mock.patch.object(canciones, "buscar", return_value=(self.PRIDE, True)), mock.patch.object(nuclear, "SONANDO", 0.3), mock.patch.object(h.TOCADISCOS, "poner") as poner:
+            self.assertIn("suena sola en un momento", h.poner_musica("pride"))
+        poner.assert_not_called()
+        self.assertEqual(self.ids(), ["abc"])
+
+    def test_de_una_lista_prueba_la_que_sigue(self):
+        self.falso.malas = {"a", "b"}
+        with self.assertLogs(level="WARNING"):
+            self.assertTrue(NUCLEAR.poner([p(x) for x in "abcde"]))
+        self.assertEqual((self.falso.va, self.falso.estado), (2, "playing"))
+
+    def test_si_lo_abrio_otro_lo_encuentra_y_lo_cuida(self):
+        """Como cuando Lena lo maneja con usar_programa: antes no salía en el widget ni saltaba la que fallaba."""
+        self.falso.Queue_addToQueue([p(x) for x in "abcd"])
+        self.falso.Playback_play()
+        self.assertEqual(NUCLEAR._puerta, "")
+
+        def tocar():
+            NUCLEAR._puerta = "abierta"
+            return True
+        with mock.patch.object(NUCLEAR, "_tocar_la_puerta", side_effect=tocar):
+            NUCLEAR.cuidar()
+        self.esperar(lambda: self.anuncio.con_foto.called)
+        self.assertTrue(NUCLEAR.ultimo)
+        NUCLEAR._puerta = ""
+        self.assertEqual(h.controlar_sonido("siguiente"), "Hecho.")
+        self.assertEqual(self.falso.va, 1)
+
+    def test_si_pidio_una_sola_y_no_se_puede_lo_dice_y_no_pone_otra(self):
+        self.parecidas = [p("x"), p("y")]
+        self.falso.lentas.add("a")
+        with mock.patch.object(nuclear, "SONANDO", 0.3), mock.patch.object(NUCLEAR, "al_fallar") as fallar:
+            self.assertFalse(NUCLEAR.poner([p("a")]))
+            self.falso.items[0]["status"] = "error"
+            self.esperar(lambda: NUCLEAR.cuidar() or fallar.called)  # al ponerla ya quedó una pendiente de la cola
+        self.assertIn("«a»", fallar.call_args.args[0])
+        self.assertEqual((self.falso.items, NUCLEAR.ultimo), ([], False))
+
+    def test_le_dice_a_nuclear_cuanto_dura_si_ya_se_sabe(self):
+        catalogo.escribir_json(catalogo.LISTAS, {"fecha": "", "listas": [{"nombre": "Gym", "id": "", "temas": [["a", "a", ["Feid"], 200, ""]], "pasados": []}]})
+        with mock.patch.dict(catalogo._duran, {"b": 180}, clear=True), mock.patch.object(NUCLEAR, "completar", catalogo.completar), \
+                mock.patch("canciones.duraciones", return_value={"c": 90}):
+            NUCLEAR.poner([p(x) for x in "abcd"])
+        self.assertEqual([i["track"].get("durationMs") for i in self.falso.items], [200000, 180000, 90000, None])
+
+    @unittest.skipUnless(NODE, "falta Node")
+    def test_si_youtube_no_la_da_solo_sirve_la_misma_grabacion(self):
+        r = subprocess.run([NODE, str(Path(__file__).with_name("complemento.js"))], capture_output=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout[-3000:])
+
+    def test_al_abrir_lena_sigue_con_lo_que_quedo_sonando(self):
+        def tocar():
+            NUCLEAR._puerta = "abierta"
+            return True
+
+        def cerrar():
+            self.falso.Queue_clearQueue()
+            NUCLEAR._puerta = ""
+        with mock.patch.object(NUCLEAR, "_tocar_la_puerta", side_effect=tocar), mock.patch.object(NUCLEAR, "cerrar", side_effect=cerrar) as cerro:
+            self.falso.Queue_addToQueue([p(x) for x in "abcd"])
+            self.falso.va, self.falso.segundo = 2, 77
+            self.falso.Playback_play()
+            NUCLEAR.retomar()
+            self.assertEqual((cerro.call_count, len(self.falso.items), self.falso.va, self.falso.segundo, self.falso.estado), (1, 4, 2, 77, "playing"))
+            self.assertTrue(NUCLEAR.ultimo)
+            self.falso.Playback_pause()  # en pausa no arranca sola
+            NUCLEAR.retomar()
+            self.assertEqual((cerro.call_count, self.falso.items), (2, []))
+
+    def test_al_seguir_usa_la_cola_que_guardo_nuclear(self):
+        """Meter las canciones otra vez le borra el sonido que YouTube ya le había dado, y si en ese momento las niega se queda callado."""
+        def tocar():
+            NUCLEAR._puerta = "abierta"
+            return True
+        with mock.patch.object(NUCLEAR, "_tocar_la_puerta", side_effect=tocar), mock.patch.object(NUCLEAR, "cerrar"), mock.patch.object(NUCLEAR, "poner") as poner:
+            self.falso.Queue_addToQueue([p(x) for x in "abcdef"])
+            self.falso.va, self.falso.segundo = 1, 77
+            self.falso.Playback_play()
+            NUCLEAR.retomar()
+        poner.assert_not_called()
+        self.assertEqual((self.falso.va, self.falso.segundo, self.falso.estado), (1, 77, "playing"))
+
+    def test_si_youtube_niega_varias_de_una_lista_no_se_pierde(self):
+        self.falso.malas = set("abcdef")
+        with self.assertLogs(level="WARNING"), mock.patch.object(NUCLEAR, "cuidar"):
+            self.assertFalse(NUCLEAR.poner([p(x) for x in "abcdefgh"]))
+        self.assertEqual((len(self.falso.items), self.falso.va, NUCLEAR.ultimo, NUCLEAR.descansa()), (8, nuclear.OTRAS, True, True))
+        NUCLEAR.cuidar()
+        self.assertEqual(self.falso.va, nuclear.OTRAS)  # descansando
+        for espera in nuclear.DESCANSOS[1:] + nuclear.DESCANSOS[-1:]:  # cada vez espera más, con una sola, y su lista no se gasta
+            NUCLEAR._no_antes = 0
+            with self.assertLogs(level="WARNING"):
+                NUCLEAR.cuidar()
+                self.assertEqual((self.falso.va, self.ids()), (0, list("abcdefgh")))
+                NUCLEAR.cuidar()
+            self.assertAlmostEqual(NUCLEAR._no_antes - time.monotonic(), espera, delta=2)
+        NUCLEAR._no_antes, self.falso.malas = 0, set()
+        NUCLEAR.cuidar()
+        NUCLEAR.cuidar()
+        self.assertEqual((self.falso.va, self.falso.estado, NUCLEAR.descansa(), NUCLEAR._descansos, self.ids()), (0, "playing", False, 0, list("abcdefgh")))
+
+    def test_si_youtube_niega_siguen_las_que_tiene_en_archivo(self):
+        NUCLEAR.en_archivo = lambda t: t["source"]["id"] in "cf"
+        self.falso.malas = set("abdeg")
+        with self.assertLogs(level="WARNING"), mock.patch.object(NUCLEAR, "cuidar"):
+            self.assertTrue(NUCLEAR.poner([p(x) for x in "abcdefg"]))
+        self.assertEqual((self.ids(), self.falso.va, self.falso.estado), (list("cabdefg"), 0, "playing"))  # la que falló queda enseguida
+        with self.assertLogs(level="WARNING"):
+            self.falso.Queue_goToNext()
+            NUCLEAR.cuidar()
+            self.assertEqual((self.ids(), self.falso.va, self.falso.estado), (list("cafbdeg"), 2, "playing"))  # a esa no se le insiste más
+            self.falso.Queue_goToNext()
+            for _ in range(4):
+                NUCLEAR.cuidar()
+        self.assertTrue(NUCLEAR.descansa())
+        self.assertEqual(sorted(self.ids()), list("abcdefg"))
+
+    def test_si_la_lista_se_queda_callada_lo_cuenta_una_vez(self):
+        self.poner("a", *"bcdefghi")
+        self.falso.items[1:] = [i | {"status": "error"} for i in self.falso.items[1:]]
+        self.falso.va, self.falso.estado = 1, "stopped"
+        with self.assertLogs(level="WARNING"), mock.patch.object(NUCLEAR, "al_fallar") as fallar:
+            for _ in range(10):
+                NUCLEAR.cuidar()
+                NUCLEAR._no_antes = 0
+            self.esperar(lambda: fallar.called)
+        fallar.assert_called_once_with("")
 
     def test_pausa_y_pasa_la_suya_y_no_la_de_otro(self):
         self.poner("a", "b", "c", "d")
@@ -203,12 +385,18 @@ class ElControl(ConNuclear):
             h.controlar_sonido("reanudar")
         self.assertEqual((self.ids(), self.falso.va, self.falso.estado, self.falso.segundo), (["a", "b", "c", "d"], 2, "playing", 9))
 
+    def test_de_una_cola_larga_guarda_lo_que_falta(self):
+        self.poner(*(f"c{n}" for n in range(180)))
+        self.falso.va = 150
+        va = NUCLEAR._como_va()
+        self.assertEqual((va["va"], va["temas"][va["va"]]["title"], len(va["temas"])), (20, "c150", 50))
+
     def test_le_dice_a_windows_que_suena(self):
         NUCLEAR._oculto = True
         self.poner("a", "b")
         dijo = self.anuncio.con_foto
         self.esperar(lambda: dijo.called)
-        dijo.assert_called_once_with("https://i.ytimg.com/vi/a/hqdefault.jpg", "a", "Feid", True, 9, 200)
+        dijo.assert_called_once_with("https://i.ytimg.com/vi/a/hqdefault.jpg", "a", "Feid", True, 9, 200, NUCLEAR._novedad.set)
         NUCLEAR.ultimo = False
         NUCLEAR._del_anuncio("pausar")  # como si oprimiera el botón del widget
         self.esperar(lambda: dijo.call_count == 2)
@@ -219,9 +407,27 @@ class ElControl(ConNuclear):
         NUCLEAR._mover(42)
         self.assertEqual(self.falso.segundo, 42)
         self.anuncio.quitar.assert_not_called()
-        NUCLEAR._puerta = ""
+        NUCLEAR._oculto = False
         NUCLEAR._novedad.set()
         self.esperar(lambda: self.anuncio.quitar.called)
+
+    def test_al_pasar_de_cancion_el_widget_no_se_pausa_ni_se_borra(self):
+        NUCLEAR._oculto = True
+        self.poner("a", "b")
+        dijo = self.anuncio.con_foto
+        self.esperar(lambda: dijo.called)
+        self.falso.items[1]["status"], self.falso.items[1]["track"]["durationMs"] = "loading", 95000
+        h.controlar_sonido("siguiente")
+        self.falso.estado = "stopped"
+        self.esperar(lambda: dijo.call_args.args[1] == "b")
+        self.assertEqual(dijo.call_args.args[3:6], (True, 0, 95))  # ya va en la nueva, desde cero, y con lo que dura ella y no la anterior
+        contesta, NUCLEAR.preguntar = NUCLEAR.preguntar, mock.Mock(side_effect=Rechazada("ocupado"))
+        NUCLEAR._novedad.set()
+        self.esperar(lambda: NUCLEAR.preguntar.called)
+        NUCLEAR.preguntar = contesta
+        NUCLEAR._novedad.set()
+        time.sleep(0.05)
+        self.anuncio.quitar.assert_not_called()  # por una vez que no conteste no se quita
 
     def test_si_esta_a_la_vista_se_anuncia_solo(self):
         self.poner("a")
@@ -302,6 +508,34 @@ class SusListas(ConNuclear):
             catalogo.copiar_listas()
         self.assertEqual([t[0] for t in catalogo.copiada("", "LM")["temas"]], ["v1", "x"])
         self.assertEqual([t[0] for t in catalogo.copiada("estudio")["temas"]], ["e0", "e2"])
+
+
+    def test_pone_una_lista_que_armo_el_mismo_en_nuclear(self):
+        self.falso.listas["Para entrenar"] = self.falso._nuevos([p("x"), p("y")])
+        with mock.patch.object(catalogo, "_abierto", side_effect=AssertionError("no hacía falta buscarla")):
+            self.assertIn("la lista «Para entrenar»", h.poner_musica("para entrenar", "lista"))
+        self.assertEqual(sorted(self.ids()), ["x", "y"])
+
+
+class LaCaratula(unittest.TestCase):
+    def test_sale_de_una_vez_y_si_se_demora_avisa(self):
+        import anuncio
+        a, soltar, aviso = anuncio.Anuncio(mock.Mock(), mock.Mock()), threading.Event(), threading.Event()
+
+        def bajar(cual, donde):
+            if cual == "lenta":
+                soltar.wait(3)
+            return donde
+        with mock.patch.object(a, "poner") as poner, mock.patch.object(anuncio, "bajar", side_effect=bajar), mock.patch.object(anuncio, "ESPERA", 0.1):
+            a.con_foto("una", "Luna", "Feid", True, 0, 95)
+            self.assertEqual(poner.call_count, 1)  # nombre y foto juntos
+            self.assertIsNotNone(poner.call_args.kwargs["foto"])
+            a.con_foto("lenta", "Sol", "Feid", True, 0, 95, aviso.set)
+            self.assertIsNone(poner.call_args.kwargs["foto"])
+            self.assertFalse(a.tiene("lenta"))
+            soltar.set()
+            self.assertTrue(aviso.wait(3))
+            self.assertTrue(a.tiene("lenta"))
 
 
 class LaPuerta(unittest.TestCase):

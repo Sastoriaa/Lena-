@@ -1,7 +1,7 @@
 {
   "name": "nuclear-plugin-lena",
-  "version": "1.0.0",
-  "description": "Hace sonar la grabación exacta que escogió Lena, busca otra si falla y le dice a Windows qué canción suena",
+  "version": "1.1.0",
+  "description": "Hace sonar el archivo de la carpeta Música si está, o la grabación exacta que escogió Lena; la busca en SoundCloud y Bandcamp si YouTube no la da y le dice a Windows qué canción suena",
   "author": "Lena",
   "license": "AGPL-3.0-only",
   "main": "index.js",

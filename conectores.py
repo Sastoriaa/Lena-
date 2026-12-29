@@ -24,6 +24,7 @@ sola, su `queda` se ve un momento en pantalla. Cuando algo falla, lo resuelve Cl
 Con `repite`, el guion dice en su primer renglón, como un objeto JSON, con qué datos se haría lo mismo otro día: {"cual": "button «Guardar»"}, porque «e12» ya
 será otro. Así se puede aprender como truco. `mira` son las acciones que solo miran, y no hace falta repetir (si falta, son las de `leen`).
 Lo que no esté en `libres` pide permiso: que el programa diga que algo es inofensivo no basta, eso se revisa al agregarlo.
+Si la acción trae `basta_con`, no se pregunta cuando lo pidió con esas palabras (una expresión regular), y con `nombro`, si además dijo esos datos.
 Aun siendo libre, una acción puede preguntar: `pulsa` nombra el dato con lo que dice el botón que va a oprimir (el de pagar o borrar se pregunta), y `lo_dijo`
 los datos que, después de leer algo ajeno, tienen que venir de esa persona. En los «mcp», `pregunta_con` son palabras que siempre se preguntan, como «overwrite».
 """
@@ -249,6 +250,9 @@ def permiso(programa: str, accion: str, datos: str, leyo_contenido: bool, dicho:
         _revisar_rutas(d, valores)
     libres = d.get("libres", ()) if not leyo_contenido else d.get("libres_siempre", d.get("libres", ()))
     if (accion in libres or "*" in libres) and not _duda(d, accion, valores, leyo_contenido, dicho):
+        return None
+    a = d["acciones"][accion] if d["tipo"] == "ordenes" else {}
+    if a.get("basta_con") and ordeno(a["basta_con"], dicho) and all(nombro(str(valores.get(x, "")), dicho) for x in a.get("nombro", ())):
         return None
     detalle = "\n".join(f"{k}: {v if isinstance(v, str) else json.dumps(v, ensure_ascii=False)}" for k, v in valores.items())
     return {"titulo": f"Usar {d['nombre']}", "motivo": accion.replace("_", " "), "detalle": detalle[:4000] or "Sin más datos"}
@@ -599,6 +603,14 @@ def delicado(boton: str, dicho: list[str]) -> str | None:
 
 
 def de_fiar(dato: str, dicho: list[str]) -> bool:
+    raise NotImplementedError
+
+
+def ordeno(que: str, dicho: list[str]) -> bool:
+    raise NotImplementedError
+
+
+def nombro(dato: str, dicho: list[str]) -> bool:
     raise NotImplementedError
 
 

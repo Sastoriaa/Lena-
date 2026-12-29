@@ -39,19 +39,23 @@ class Cancion(NamedTuple):
 # ---------- Las canciones de sus artistas ----------
 
 def _leer() -> dict:
-    """{artista: {"fecha": cuándo se trajeron, "canciones": [[título, id], de la más oída a la menos]}}"""
+    """{artista: {"fecha": cuándo se trajeron, "canciones": [[título, id], de la más oída a la menos]}}. Las que se trajeron desde el 2026-12-29 llevan también cuántos segundos duran."""
     return leer_json(ARCHIVO, {"artistas": {}})["artistas"]
 
 
 def _anotar(nombre: str, temas: list[dict]) -> None:
     with _candado:
         todos, hoy = _leer(), str(date.today())
-        todos[nombre] = {"fecha": hoy, "canciones": [[t["title"], t["videoId"]] for t in temas] or todos.get(nombre, {}).get("canciones", [])}
+        todos[nombre] = {"fecha": hoy, "canciones": [[t["title"], t["videoId"], catalogo.segundos(t)] for t in temas] or todos.get(nombre, {}).get("canciones", [])}
         escribir_json(ARCHIVO, {"artistas": dict(sorted(todos.items(), key=lambda x: x[1]["fecha"])[-ARTISTAS:])})
 
 
 def conocidas() -> list[Cancion]:
-    return [Cancion(t, a, i) for a, d in _leer().items() for t, i in d["canciones"]]
+    return [Cancion(t, a, i) for a, d in _leer().items() for t, i, *_ in d["canciones"]]
+
+
+def duraciones() -> dict[str, int]:
+    return {i: s[0] for d in _leer().values() for _, i, *s in d["canciones"] if s and s[0]}
 
 
 def al_dia() -> None:

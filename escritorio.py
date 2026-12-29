@@ -261,6 +261,6 @@ def energia(accion: str, minutos: int) -> str:
         if not sistema.cancelar_apagado():
             raise Rechazada("No había ningún apagado programado.")
         return "Cancelé el apagado."
-    sistema.apagar(accion == "reiniciar", max(segundos, 15))
+    sistema.apagar(accion == "reiniciar", max(segundos, 30))
     vuelta.anotar(f"{accion} el PC", lambda: energia("cancelar_apagado", 0))
-    return f"El PC va a {accion} en {minutos} minutos." if segundos else f"El PC va a {accion} en 15 segundos."
+    return f"El PC va a {accion} en {minutos} minutos." if segundos else f"El PC va a {accion} en 30 segundos. Dile que si no era eso, diga «cancela»."

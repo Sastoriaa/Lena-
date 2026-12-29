@@ -11,4 +11,4 @@
   "texto": {"dice": "Le pasa un texto o abre allá un enlace", "orden": ["texto", "{texto}"], "datos": {"texto": {}}},
   "portapapeles": {"dice": "Le pasa lo que está copiado en el PC", "queda": "Ya está en tu celular.", "orden": ["portapapeles"]},
   "notificaciones": {"dice": "Las que tiene ahora", "orden": ["notificaciones"]},
-  "sms": {"dice": "Manda un mensaje de texto por su operador", "orden": ["sms", "{numero}", "{texto}"], "datos": {"numero": {}, "texto": {}}}}}
+  "sms": {"dice": "Manda un mensaje de texto por su operador", "basta_con": "\\b(?:mand|envi|escrib|dile|sms)", "nombro": ["numero"], "orden": ["sms", "{numero}", "{texto}"], "datos": {"numero": {}, "texto": {}}}}}

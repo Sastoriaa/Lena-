@@ -15,7 +15,7 @@ from pathlib import Path
 
 from comun import DATOS
 
-QUIEN, FOTO = "Lena", DATOS / "musica/caratula.jpg"
+QUIEN, FOTO, ESPERA = "Lena", DATOS / "musica/caratula.jpg", 0.7
 SUENA, PAUSA, CERRADA = 3, 4, 0
 _BOTONES = {0: "reanudar", 1: "pausar", 6: "siguiente", 7: "anterior"}
 _CAMBIO, _SALIR = 0x8001, 0x12  # mensajes: hay algo nuevo que anunciar, y ya no más
@@ -133,16 +133,25 @@ class Anuncio:
                          _Oyente(_de_evento("PlaybackPositionChangeRequestedEventArgs", _MOVER), _MOVER, ctypes.c_int64, lambda t: al_mover(t / 1e7)))
         self._hilo, self._que, self._candado, self._foto_de = 0, None, threading.Lock(), ""
 
-    def con_foto(self, direccion: str, titulo: str, artista: str, suena: bool, segundo: float, dura: float) -> None:
-        """La anuncia ya, y otra vez con su carátula en cuanto la baje."""
+    def con_foto(self, direccion: str, titulo: str, artista: str, suena: bool, segundo: float, dura: float, al_bajar=lambda: None) -> None:
+        """Con su carátula si ya la tiene o llega de una. Si se demora, la anuncia sin ella y avisa con `al_bajar` para que la anuncien otra vez."""
         if direccion and direccion != self._foto_de:
-            self.poner(titulo, artista, suena, segundo, dura)
-            antes = time.monotonic()
-            FOTO.with_name(f"caratula-{self._cual}.jpg").unlink(missing_ok=True)
-            self._cual = 1 - self._cual  # la de antes la puede estar leyendo alguien
-            self._bajada = bajar(direccion, FOTO.with_name(f"caratula-{self._cual}.jpg"))
-            self._foto_de, segundo = direccion, segundo + (time.monotonic() - antes) * suena
+            self._foto_de, self._bajada, antes = direccion, None, time.monotonic()
+            hilo = threading.Thread(target=self._traer, args=(direccion, al_bajar), name="carátula", daemon=True)
+            hilo.start()
+            hilo.join(ESPERA)  # así casi siempre cambia de una vez, y no primero el nombre y después la foto
+            segundo += (time.monotonic() - antes) * suena
         self.poner(titulo, artista, suena, segundo, dura, foto=self._bajada if direccion else None)
+
+    def tiene(self, direccion: str) -> bool:
+        return direccion == self._foto_de and self._bajada is not None
+
+    def _traer(self, direccion: str, al_bajar) -> None:
+        self._cual = (self._cual + 1) % 4  # las de antes las puede estar leyendo alguien
+        foto = bajar(direccion, FOTO.with_name(f"caratula-{self._cual}.jpg"))
+        if direccion == self._foto_de:  # si no, ya va en otra canción
+            self._bajada = foto
+            al_bajar()
 
     _cual, _bajada = 0, None
 

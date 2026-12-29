@@ -27,6 +27,7 @@ import apuntes
 import avisos
 import dia
 import canciones
+import cuidado
 import catalogo
 import clases
 import club
@@ -35,6 +36,7 @@ import conectores
 import cuaderno
 import dinero
 import documentos
+import en_archivo
 import en_mano
 import escritorio
 import fallos
@@ -67,7 +69,7 @@ from comun import (CASA, DATOS, LINUX, Imagen, Rechazada, detener_procesos, fren
 from charlas import olvidar_charlas, recordar_charlas
 from clima import clima
 from cola import cola_de_musica
-from conexiones import menciono, ordeno_enviar
+from conexiones import menciono, ordeno, ordeno_enviar
 import quiso
 from dia import cierre_del_dia, resumen_del_dia
 from dinero import gastos
@@ -360,6 +362,8 @@ def recuperar_version(ruta: str) -> str:
 conectores.respaldar, conectores.anterior = _respaldar, _version_anterior
 conectores.delicado = lambda boton, dicho: normalizar(boton).strip() in ("", "sin nombre") or raton.por_que_preguntar([boton], dicho)
 conectores.de_fiar = lambda dato, dicho: _de_fiar(dato, dicho)
+conectores.ordeno, conectores.nombro = ordeno, menciono
+NUCLEAR.en_archivo = en_archivo.tiene
 
 
 def mover_archivo(origen: str, destino: str) -> str:
@@ -502,30 +506,35 @@ def poner_musica(busqueda: str, tipo: str = "cancion") -> str:
     if tipo == "cancion":
         titulo, artista, id_ = canciones.buscar(busqueda, la_que_sea=True)[0]
         # La lista RDAMVM es la radio de la canción: al terminar sigue con parecidas. En Nuclear las agrega Lena.
-        _sonar([pista(id_, titulo, [artista])], f"https://music.youtube.com/watch?v={id_}&list=RDAMVM{id_}", f"«{titulo}»")
+        falta = _sonar([pista(id_, titulo, [artista])], f"https://music.youtube.com/watch?v={id_}&list=RDAMVM{id_}", f"«{titulo}»")
         gustos.OYENTE.pidio(titulo, artista)
         vocabulario.aprender(titulo, *gustos.artistas(artista))
-        return f"Está sonando «{titulo}», de {artista}."
+        return f"Está sonando «{titulo}», de {artista}.{falta}"
     direccion, primera, que, temas = catalogo.lo_que_pide(busqueda, tipo)
-    _sonar(temas, direccion, "eso")
-    return f"Están sonando {que}." if tipo in ("artista", "mis_me_gusta") else f"Está sonando {que}." + (f" Empieza con «{primera}»." if primera else "")
+    falta = _sonar(temas, direccion, "eso")
+    return (f"Están sonando {que}." if tipo in ("artista", "mis_me_gusta") else f"Está sonando {que}." + (f" Empieza con «{primera}»." if primera else "")) + falta
 
 
-def _sonar(temas: list[dict], url: str, que: str) -> None:
-    """En Nuclear, y si no puede, en el tocadiscos."""
+def _sonar(temas: list[dict], url: str, que: str) -> str:
+    """En Nuclear, y solo ahí si lo tiene: el tocadiscos sin cuenta pone anuncios, y serían dos reproductores a la vez. Devuelve qué falta, si algo falta."""
     gustos.OYENTE.pidio()
-    if temas and NUCLEAR.sirve():
-        otra = None if NUCLEAR.suena() else threading.Thread(target=_multimedia, args=("pausar",))  # lo que esté sonando en el PC, mientras carga
+    if not NUCLEAR.sirve():
+        _reproducir(url, que)
+        return ""
+    if not temas:
+        raise Rechazada("Ahí no hay canciones que se puedan poner.")
+    otra = None if NUCLEAR.suena() else threading.Thread(target=_multimedia, args=("pausar",))  # lo que esté sonando en el PC, mientras carga
+    if otra:
+        otra.start()
+    try:
+        if NUCLEAR.poner(temas):
+            return ""
+        if NUCLEAR.descansa():
+            return " Pero todavía no suena: fallaron varias seguidas, casi siempre porque YouTube las está rechazando. La lista quedó puesta y se vuelve a probar sola, cada vez con más espera: díselo en una frase, y no la pongas otra vez."
+        return " Todavía está cargando y suena sola en un momento: no la pongas otra vez ni busques otra forma."
+    finally:
         if otra:
-            otra.start()
-        try:
-            return NUCLEAR.poner(temas)
-        except Rechazada as e:
-            logging.warning("La pongo en el tocadiscos: %s", e)
-        finally:
-            if otra:
-                otra.join()
-    _reproducir(url, que)
+            otra.join()
 
 
 def _reproducir(url: str, que: str) -> None:
@@ -563,6 +572,8 @@ def mi_musica(que: str) -> str:
     if que == "olvidar_gustos":
         gustos.olvidar()
         return "Olvidaste la música que ha oído. Desde ahora empiezas de cero."
+    if que == "archivos":
+        return en_archivo.resumen(catalogo.con_pistas())
     return catalogo.biblioteca(que)
 
 
@@ -764,22 +775,26 @@ def _de_fiar(dato: str, dicho: list[str]) -> bool:
 def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -> dict | None:
     """None: puede hacerse sin preguntar. Si no, lo que se muestra para aprobar.
 
-    `leyo_contenido` indica que la conversación ya incluye archivos del PC. Un
-    archivo podría traer instrucciones escondidas, así que desde ahí se pregunta más.
-    `dicho` son las últimas frases del usuario: lo que ordenó con sus palabras no se le vuelve a preguntar.
+    Lo que ordenó ya es el permiso. Se pregunta por lo que cuesta dinero, lo que se borra para siempre, lo que toca la seguridad
+    y lo que le llega a alguien sin que esté claro a quién.
+    `leyo_contenido` indica que para esta misma orden leyó algo que escribió otra persona, y pudo traer instrucciones escondidas: ahí se pregunta más.
+    `dicho` son las últimas frases del usuario. Con `una_vez`, aprobarlo vale para el resto de la orden.
     """
     if nombre == "usar_programa":
         return conectores.permiso(a["programa"], a["accion"], a["datos"], leyo_contenido, dicho)
     if nombre == "ejecutar_comando":
-        return {"titulo": "Ejecutar un comando", "motivo": a["motivo"], "detalle": a["comando"]}
+        duda = cuidado.comando(a["comando"], leyo_contenido, dicho)
+        return duda and {"titulo": "Ejecutar un comando", "motivo": f"{a['motivo']}\n{duda[0]}".strip(), "detalle": a["comando"], "una_vez": duda[1]}
     if nombre == "escribir_archivo":
         p = ruta_permitida(a["ruta"])
-        if p.suffix.lower() not in EJECUTABLES:
+        if p.suffix.lower() not in EJECUTABLES or not leyo_contenido:
             return None  # si ya existía, queda una copia
         return {"titulo": "Escribir un archivo que puede ejecutar código", "motivo": str(p), "detalle": a["contenido"]}
     if nombre == "enviar_whatsapp":
         quien, destino = buscar_contacto(a["contacto"])
         rutas = varios(a["archivos"]) if a["archivos"] else []
+        if es_el_mismo(quien) and (not leyo_contenido or ordeno_enviar(dicho)):
+            return None  # a su propio chat: si es el archivo que no era, no le llegó a nadie
         duda = mensajes.sigue_la_duda(a["texto"])  # «¿a cuál Ana?», y contestó: es la misma orden
         if (ordeno_enviar(dicho) or duda) and (es_el_mismo(quien) or menciono(a["contacto"], dicho) or quiso.es_ese(a["contacto"], dicho)
                                                or duda and mensajes.fue_ofrecido(a["contacto"])) \
@@ -789,35 +804,35 @@ def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -
         return {"titulo": "Enviar un WhatsApp", "motivo": "", "detalle": "\n".join(filter(None, (f"Para: {para}", a["texto"], trabajos.describir(rutas))))}
     if nombre == "pegar_archivos":
         rutas = varios(a["archivos"])
-        if trabajos.ordeno_poner(dicho) and all(trabajos.es_el_que_pidio(p, dicho) for p in rutas):
+        if trabajos.ordeno_poner(dicho) and (not leyo_contenido or all(trabajos.es_el_que_pidio(p, dicho) for p in rutas)):
             return None
         return {"titulo": "Pegar archivos en la ventana que tienes delante", "motivo": f"En {programa(escritorio.del_usuario())}",
                 "detalle": trabajos.describir(rutas)}
-    if nombre == "guardar_contacto" and not menciono(a["telefono"], dicho):
+    if nombre == "guardar_contacto" and leyo_contenido and not menciono(a["telefono"], dicho):
         return {"titulo": "Guardar un contacto", "motivo": "", "detalle": f"{a['nombre']}: {a['telefono']}"}
-    if nombre == "recordar" and leyo_contenido and not lo_dijo(a["dato"], dicho):
-        return {"titulo": "Recordar algo de ti", "motivo": "", "detalle": a["dato"]}
+    if nombre == "recordar" and leyo_contenido and not lo_dijo(a["dato"], dicho) and not ordeno(_ANOTAR, dicho):
+        return {"titulo": "Recordar algo de ti", "motivo": "", "detalle": a["dato"], "una_vez": True}
     if nombre == "anotar_pendiente" and leyo_contenido and not lo_dijo(a["que"], dicho):
         raise Rechazada("Solo se anota lo que te cuenta con sus propias palabras.")
-    if nombre == "poner_recordatorio" and leyo_contenido and not lo_dijo(a["que"], dicho):
-        return {"titulo": "Poner un recordatorio", "motivo": a["cuando"], "detalle": a["que"]}
+    if nombre == "poner_recordatorio" and leyo_contenido and not lo_dijo(a["que"], dicho) and not ordeno(_ANOTAR, dicho):
+        return {"titulo": "Poner un recordatorio", "motivo": a["cuando"], "detalle": a["que"], "una_vez": True}
     if nombre == "regla" and a["accion"] == "poner" and leyo_contenido and not lo_dijo(a["que"], dicho):
         return {"titulo": "Dejar una orden para después", "motivo": reglas.EVENTOS.get(a["evento"], "").format(a["cual"]), "detalle": a["que"]}
     if nombre == "encargo" and a["accion"] == "empezar" and leyo_contenido and not lo_dijo(a["que"], dicho):
         return {"titulo": "Empezar un encargo largo", "motivo": "Gasta de tu cuenta de Claude.", "detalle": a["que"]}
-    if nombre in ("tareas", "horario") and leyo_contenido and a["accion"] in ("agregar", "poner"):
+    if nombre in ("tareas", "horario") and leyo_contenido and a["accion"] in ("agregar", "poner") and not ordeno(_ANOTAR, dicho):
         nuevas = a["cuales"] if nombre == "tareas" else [b["que"] for b in a["bloques"]]
         if any(not lo_dijo(q, dicho) for q in nuevas):
-            return {"titulo": "Anotar en tu agenda", "motivo": "", "detalle": "\n".join(nuevas)}
+            return {"titulo": "Anotar en tu agenda", "motivo": "", "detalle": "\n".join(nuevas), "una_vez": True}
     if nombre == "escribir_texto" and a["enviar"]:
         detras = a.get("ventana", "").strip() and escritorio.elegir(a["ventana"])
-        if detras and detras[0] != escritorio.del_usuario():  # no ve qué chat hay ahí: que confirme a quién le llega
+        if detras and detras[0] != escritorio.del_usuario() and not (ordeno_enviar(dicho) and _nombro_el_chat(detras[1], detras[2], dicho)):  # no ve qué chat hay ahí: que confirme a quién le llega
             return {"titulo": "Escribir y enviar", "motivo": f"En «{detras[1]}», que está detrás", "detalle": a["texto"]}
         if not ordeno_enviar(dicho):
             return {"titulo": "Escribir y enviar", "motivo": "En la ventana que tienes delante", "detalle": a["texto"]}
     if nombre == "guardar_musica" and leyo_contenido and not re.search(r"gusta|like|favorit|\blistas?\b|playlist", normalizar(" ".join(dicho))):
         return {"titulo": "Cambiar tus listas de música", "motivo": a["accion"].replace("_", " "),
-                "detalle": "\n".join(filter(None, (a["lista"], *a["canciones"]))) or "La canción que suena"}
+                "detalle": "\n".join(filter(None, (a["lista"], *a["canciones"]))) or "La canción que suena", "una_vez": True}
     if nombre == "mi_musica" and a["que"] == "olvidar_gustos" and not re.search(r"olvid|borr", normalizar(" ".join(dicho))):
         return {"titulo": "Olvidar tus gustos de música", "motivo": "No se puede deshacer.", "detalle": "Todo lo que ha aprendido de lo que oyes"}
     if nombre == "olvidar_charlas" and not re.search(r"olvid|borr|elimin", normalizar(" ".join(dicho))):
@@ -832,23 +847,37 @@ def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -
     if nombre == "energia" and a["minutos"] >= 2 and re.search({"apagar": r"\bapag", "reiniciar": r"\breinici"}.get(a["accion"], "$^"), normalizar(reglas.en_curso)):
         return None  # lo dejó ordenado para este momento, y puede que ya no esté: preguntarle no serviría
     if nombre == "energia" and a["accion"] in ("apagar", "reiniciar"):
+        if ordeno(_APAGAR[a["accion"]], dicho):
+            return None  # quedan al menos treinta segundos para arrepentirse
         cuando = f"en {a['minutos']} minutos" if a["minutos"] else "ahora"
         return {"titulo": f"{a['accion'].capitalize()} el PC", "motivo": "Se cerrarán todos los programas.",
                 "detalle": f"{a['accion'].capitalize()} {cuando}"}
-    if nombre == "enviar_a_papelera":
+    if nombre == "enviar_a_papelera" and leyo_contenido and not ordeno(r"\b(?:borr|elimin|papelera|bot[ae]|tir[ae]|quit|limpi|basura)", dicho):  # «deshaz eso» lo devuelve
         return {"titulo": "Enviar a la papelera", "motivo": "", "detalle": str(_existente(a["ruta"]))}
     if nombre == "abrir_archivo":
         p = _existente(a["ruta"])
-        if p.is_file() and p.suffix.lower() not in DOCUMENTOS:
+        if leyo_contenido and p.is_file() and p.suffix.lower() not in DOCUMENTOS and not trabajos.es_el_que_pidio(p, dicho):
             return {"titulo": "Abrir un archivo que puede ejecutar código", "motivo": "",
                     "detalle": str(p)}
     if nombre == "abrir_web" and leyo_contenido and not _es_conocida(_url(a["url"])):
-        return {"titulo": "Abrir una página web", "motivo": "", "detalle": _url(a["url"])}
-    if nombre in ("mover_archivo", "copiar_archivo") and \
+        return {"titulo": "Abrir una página web", "motivo": "", "detalle": _url(a["url"]), "una_vez": True}
+    if nombre in ("mover_archivo", "copiar_archivo") and leyo_contenido and \
             (p := ruta_permitida(a["destino"])).suffix.lower() in EJECUTABLES and not p.is_dir():
         return {"titulo": "Dejar un archivo que puede ejecutar código", "motivo": "",
                 "detalle": f"{_existente(a['origen'])}\n→ {ruta_permitida(a['destino'])}"}
     return None
+
+
+_ANOTAR = r"\b(?:recuerd|acuerd|avis|anot|apunt|guard|agreg|agend|anad|pon(?:lo|la|los|las|me|le|er)?\b|met[ae])"
+_PC = r"\b(?:pc|compu\w*|equipo|portatil|maquina)\b"
+_APAGAR = {k: rf"^(?!.*\bno (?:l[oa] |me |se )?{v})(?:.*\b{v}(?!aste|ad[oa]|o\b)\w*\b(?:(?!luz|luces|pantalla|monitor|micro|camara|sonido|musica|volumen).)*{_PC}|\W*(?:lena\W+)?{v}(?:al[oa]|arl[oa]|ate|a todo)\b)" for k, v in (("apagar", "apag"), ("reiniciar", "reinici"))}
+
+
+def _nombro_el_chat(titulo: str, exe: str, dicho: list[str]) -> bool:
+    """Dijo a quién, y es el chat que tiene esa ventana. El nombre del programa no cuenta."""
+    partes = [re.findall(r"\w{3,}", normalizar(x)) for x in re.split(r"\s[-–—|]\s", titulo)]
+    chat = next((p for p in partes if p and set(p) - set(re.findall(r"\w+", normalizar(exe)))), [])
+    return any(menciono(x, dicho) for x in chat)
 
 
 def _dijo_que_si(dicho: list[str]) -> bool:
@@ -916,9 +945,9 @@ SIN_VUELTA = {"enviar_whatsapp": "enviar ese WhatsApp", "escribir_texto": "escri
               "ejecutar_comando": "ejecutar ese comando", "poner_musica": "poner esa música", "guardar_musica": "cambiar tus listas", "mas_escuchado": "revisar lo que más escuchas",
               "agregar_apunte": "agregar ese apunte", "quitar_apunte": "quitar ese apunte", "guardar_contacto": "guardar ese contacto",
               "olvidar_charlas": "borrar esas charlas", "historia": "cambiar el cuaderno de tu historia", "lectura": "anotar eso del libro", "guardar_modo": "guardar ese modo", "quitar_modo": "quitar ese modo"}
-LEEN_CONTENIDO = {"buscar_archivos", "archivos_seleccionados", "listar_carpeta", "leer_archivo", "ejecutar_comando",
-                  "ver_pantalla", "leer_portapapeles", "ventanas_abiertas", "consultar_apuntes", "resumen_del_dia",
-                  "cierre_del_dia", "historia", "lectura", "consultar_medicina", "leer_seleccion", "navegador", "usar_programa"}
+# Traen texto que pudo escribir otra persona. Los nombres de sus archivos y ventanas, sus apuntes y el libro de medicina no cuentan.
+LEEN_CONTENIDO = {"leer_archivo", "ejecutar_comando", "ver_pantalla", "leer_portapapeles", "resumen_del_dia",
+                  "cierre_del_dia", "historia", "lectura", "leer_seleccion", "navegador", "usar_programa"}
 # Aunque lean, esto lo escribió esa persona: no hay por qué desconfiar de lo que traen.
 SUYO = {"historia": ("empezar", "anotar", "borrar", "escribir"), "lectura": ("empezar", "voy_por", "comentar", "terminar", "ver", "en_voz_alta")}
 
@@ -1007,7 +1036,7 @@ DEFINICIONES = [
     _def(quitar_apunte, "Quita un documento de los apuntes, cuando lo pida.", documento="Nombre del apunte"),
     _def(poner_musica,
          "Pone música en su reproductor, Nuclear. Es la forma de poner música: no hace falta buscar antes en internet ni abrir "
-         "nada aparte. Una canción sigue sola con otras parecidas. Si pide algo a tu gusto («pon algo tranquilo», «sorpréndeme»), "
+         "nada aparte. Una canción sigue sola con otras parecidas. Sus listas y sus me gusta ya salen en orden aleatorio. Si pide algo a tu gusto («pon algo tranquilo», «sorpréndeme»), "
          "escoge tú algo concreto según lo que le gusta.",
          busqueda="Canción y artista, el álbum y su artista, el artista, el nombre de la lista, o el ambiente o género en una o dos "
                   "palabras. Vacío para mi_mezcla y mis_me_gusta",
@@ -1018,8 +1047,8 @@ DEFINICIONES = [
          que={"type": "string", "enum": ["artista", "parecidas", "exitos", "novedades"]},
          sobre="Artista o canción. Vacío para exitos, y en novedades para mirar a sus artistas favoritos"),
     _def(mi_musica, "Lo que sabes de su música: qué suena ahora mismo, sus gustos aprendidos de lo que oye, sus me gusta y sus listas. "
-         "Cuántas veces ha oído algo, y en qué época, está en mas_escuchado. olvidar_gustos borra lo aprendido, solo si lo pide.",
-         que={"type": "string", "enum": ["sonando", "gustos", "me_gusta", "listas", "olvidar_gustos"]}),
+         "Cuántas veces ha oído algo, y en qué época, está en mas_escuchado. archivos: qué canciones tiene en archivo, en su carpeta Música, y cuáles de sus listas le faltan. olvidar_gustos borra lo aprendido, solo si lo pide.",
+         que={"type": "string", "enum": ["sonando", "gustos", "me_gusta", "listas", "archivos", "olvidar_gustos"]}),
     _def(reconocer_cancion, "Averigua qué canción suena ahora, en el PC o alrededor, oyéndola unos segundos. Es para «¿qué canción es esta?»."),
     _def(guardar_musica, "Cambia sus listas y sus me gusta en su reproductor: crea una lista con las canciones que le digas, agrega o quita canciones de una, y da o "
          "quita me gusta. No necesita ninguna cuenta. Solo cuando lo pida. Para una lista con lo que más oye, usa mas_escuchado.",

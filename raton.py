@@ -178,12 +178,13 @@ def senalar(a: dict) -> list[Blanco]:
 
 _PAGO = re.compile(r"\b(?:compr(?:ar?|o)|pag(?:ar?|o)|pay|buy|purchase|checkout|(?:place|realizar|hacer|finalizar|confirmar) (?:el |tu |your )?"
                    r"(?:order|pedido|compra)|suscrib\w+|subscribe|paypal|donar?|donate|transferir|transfer|recargar saldo|apostar)\b")
+# «Aceptar», «Sí» y «OK» no están: son el segundo paso de lo que acaba de ordenar.
 # Cada grupo es una misma cosa dicha de varias formas: si la ordenó con cualquiera, no se le pregunta.
 _SERIOS = [re.compile(rf"\b(?:{g})") for g in (
     r"envi|mand[aeo]|send\b", r"public|post\b|publish|tuit", r"compart|share\b",
     r"elimin|borr|delete|remove\b|quit[ae]|vaci|empty\b|papelera|recycle bin|trash", r"desinstal|uninstall", r"instal",
-    r"permit|allow\b|autoriz|authorize", r"acept|accept\b|agree\b|de acuerdo", r"confirm", r"firmar?\b", r"restablec|reset\b|formate",
-    r"cerrar? sesion|cierra (?:la |mi )?sesion|log ?out|sign ?out", r"(?:si|yes|ok)$")]
+    r"permit|allow\b|autoriz|authorize", r"confirm", r"firmar?\b", r"restablec|reset\b|formate",
+    r"cerrar? sesion|cierra (?:la |mi )?sesion|log ?out|sign ?out")]
 
 
 def por_que_preguntar(nombres: list[str], dicho: list[str]) -> str:

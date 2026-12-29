@@ -2,7 +2,8 @@
 
 Lena escoge las canciones, con su grabación exacta, y Nuclear las hace sonar con su propia cola. Se maneja por su puerta para
 asistentes (MCP), que solo atiende a este PC: ni mouse, ni teclado. Abre en otro escritorio de Windows, así que nunca sale al frente; para verlo, se
-vuelve a abrir en el de siempre y sigue por donde iba. Si no está o falla, suena en el tocadiscos.
+vuelve a abrir en el de siempre y sigue por donde iba. Donde está, es el único: si una canción falla, pasa a la otra. El tocadiscos es para
+un PC que no lo tenga.
 
 Ejecutado solo, muestra Nuclear: es lo que hace su acceso del menú Inicio.
 """
@@ -10,6 +11,7 @@ Ejecutado solo, muestra Nuclear: es lo que hace su acceso del menú Inicio.
 import contextlib
 import json
 import logging
+import math
 import os
 import shutil
 import subprocess
@@ -27,12 +29,15 @@ NUESTRO = Path(__file__).with_name("nuclear-lena")        # el de Lena, que usa 
 SUYO = Path(os.environ.get("APPDATA", "")) / "com.nuclearplayer"
 PUERTOS = range(8800, 8810)
 ABRIENDO = 40        # segundos que se le dan para abrir
-SONANDO = 15         # y para que suene
-PRIMERA = 90         # la primera vez, además, baja lo que saca el sonido de YouTube
+SONANDO = 15         # que espera Lena a que suene; si sigue cargando, contesta y suena sola después
+CARGANDO = 90        # y con los que se da por perdida: la primera vez, además, baja lo que saca el sonido de YouTube
+GUARDADA = 25        # que tarda, recién abierto, en dejar lista la que iba sonando
 QUIETO = 30 * 60     # segundos callado hasta cerrarlo, que ocupa memoria
 TECLAS = 10 * 60     # segundos en pausa en que las teclas multimedia siguen siendo suyas
 SALTO = 1.5          # segundos de diferencia con lo anunciado para volver a decir por dónde va
-DESCANSO = 10 * 60   # después de fallar, segundos en que ni se intenta: esperar otra vez para nada cansa
+OTRAS = 3            # las que prueba si van fallando
+DESCANSOS = (130, 310, 610, 1210, 1810)  # y segundos que descansa, cada vez más: o falla el internet, o YouTube está negando todas, y ahí insistirle lo empeora. El complemento usa los mismos
+MUDO = 3             # veces seguidas sin contestar para dar por hecho que se cerró
 MAXIMO = 200         # canciones en la cola
 QUEDAN = 2           # con cuántas por delante se le buscan parecidas
 NUEVAS = 30          # y cuántas se le agregan
@@ -72,13 +77,25 @@ def _id(p: dict) -> str:
     return p.get("source", {}).get("id", "")
 
 
+def _dura(p: dict) -> float:
+    """En segundos, o 0 si no lo dice: la que él agregó desde Nuclear lo trae en su sonido."""
+    suya = (p.get("streamCandidates") or [{}])[0]
+    return (p.get("durationMs") or suya.get("durationMs") or (suya.get("stream") or {}).get("durationMs") or 0) / 1000
+
+
 class Nuclear:
     def __init__(self):
         self._turno = threading.RLock()
         self._puerta, self._sesion, self._n = "", "", 0
         self.callado = time.monotonic()  # desde cuándo
         self.ultimo = False              # si lo último que puso o manejó Lena fue aquí
-        self._no_antes = 0.0
+        self._no_antes, self._fallas = 0.0, 0
+        self._descansos = 0              # cuántos lleva seguidos sin que suene una de internet
+        self._primera = ""               # la primera de la cola que falló: ahí se vuelve después de descansar
+        self._tercas: set[str] = set()   # las que ya se volvieron a intentar entre dos de su archivo
+        self.en_archivo = lambda p: False  # si tiene el archivo de esa canción
+        self._carga: tuple[str, float] | None = None  # la que está cargando, y desde cuándo
+        self._esperando = False          # Lena está pendiente de que suene la que puso
         self._vista = ""                 # la canción de la última vez que se miró la cola
         self._guardada: dict = {}        # lo que sonaba cuando se cerró por llevar rato callado
         self._parecidas: set[str] = set()  # las que agregó Lena por su cuenta: lo que él pida va antes
@@ -88,9 +105,13 @@ class Nuclear:
         self._otra_vez = 0.0             # antes no se vuelven a buscar parecidas
         self.parecidas = lambda p: []    # el catálogo las pone, estas dos
         self.al_abrir = lambda: None
+        self.al_fallar = lambda cual: None  # la única que pidió no se pudo, y él cree que ya viene; sin nombre: la lista se quedó callada
+        self._avisado = -math.inf        # cuándo se le contó que la lista se quedó callada
+        self.completar = lambda temas: temas
+        self._sola = ""                  # la que pidió, si fue una sola y no ha sonado
 
     def sirve(self) -> bool:
-        return se_puede() and time.monotonic() > self._no_antes
+        return se_puede()
 
     # ---------- La puerta ----------
 
@@ -211,21 +232,26 @@ class Nuclear:
         with self._turno:
             if self._puerta and self.abierto() or self._tocar_la_puerta():
                 return
-            nuevo = not self.abierto()
-            if nuevo:
-                import escondido
+            for intento in range(2):
+                nuevo = not self.abierto()
+                if nuevo:
+                    import escondido
 
-                self._preparar()
-                if a_la_vista:
-                    subprocess.Popen([str(EXE)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=EXE.parent)
-                else:
-                    escondido.abrir(EXE, ESCRITORIO)
-                self._oculto = not a_la_vista
-            limite = time.monotonic() + ABRIENDO
-            while not self._tocar_la_puerta():
-                if time.monotonic() > limite:
+                    self._preparar()
+                    if a_la_vista:
+                        subprocess.Popen([str(EXE)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=EXE.parent)
+                    else:
+                        escondido.abrir(EXE, ESCRITORIO)
+                    self._oculto = not a_la_vista
+                limite = time.monotonic() + ABRIENDO
+                while not (contesta := self._tocar_la_puerta()) and time.monotonic() < limite:
+                    time.sleep(0.1)
+                if contesta:
+                    break
+                if intento or not self._escondidos():
                     raise Rechazada("Nuclear no terminó de abrir.")
-                time.sleep(0.1)
+                logging.warning("Nuclear no contesta: lo cierro y lo abro otra vez")
+                self.cerrar()
             self.callado, self._vista = time.monotonic(), ""
             if nuevo:
                 threading.Thread(target=self.al_abrir, daemon=True).start()
@@ -246,7 +272,7 @@ class Nuclear:
             if v := self._ventana():
                 escritorio.al_frente(v)
             if sonaba.get("temas"):
-                self.poner(**sonaba)
+                self._volver(sonaba)
 
     def cerrar(self) -> None:
         """Solo si está escondido."""
@@ -254,9 +280,39 @@ class Nuclear:
             with contextlib.suppress(psutil.Error):
                 p.terminate()
                 p.wait(5)
-        self._puerta = ""
+        self._puerta, self._oculto = "", False
         self._oir_teclas(False)
         self._novedad.set()
+
+    def retomar(self) -> None:
+        """Al abrir Lena: si quedó sonando donde no se ve, lo cierra, para que tome su complemento al día, y sigue por donde iba."""
+        iba = {}
+        with contextlib.suppress(Rechazada):
+            if self._escondidos() and self._tocar_la_puerta():
+                iba = self._como_va()
+        self.cerrar()
+        if iba.get("suena"):
+            try:
+                self._volver(iba)
+            except Rechazada as e:
+                logging.warning("No pude seguir con lo que sonaba: %s", e)
+
+    def _volver(self, iba: dict) -> bool:
+        """Lo abre y sigue con la cola que él mismo guardó, que trae el sonido que YouTube ya le dio: al meter las canciones otra vez lo borra, y toca pedirlo de nuevo."""
+        self.abrir()
+        limite = time.monotonic() + GUARDADA
+        while True:
+            cual = self.pedir("Queue.getCurrentItem") or {}
+            if not cual or _id(cual["track"]) != _id(iba["temas"][iba["va"]]):
+                return self.poner(**iba)
+            if cual["status"] in ("success", "error") or time.monotonic() > limite:  # antes de eso todavía está cargando sus complementos
+                break
+            time.sleep(0.2)
+        with self._turno:
+            self._empezar(suena=iba["suena"])
+            if iba["suena"]:
+                self.pedir("Playback.play")
+        return self._arrancar(iba["segundo"], iba["suena"])
 
     def _oir_teclas(self, si: bool) -> None:
         if si and not self._teclas:
@@ -268,7 +324,8 @@ class Nuclear:
 
     def _oprimio(self, tecla: str) -> None:
         try:
-            self.mandar(("pausar" if self.suena() else "reanudar") if tecla == "alternar" else tecla)
+            e = self.estado()
+            self.mandar(("pausar" if e["suena"] or e["cargando"] else "reanudar") if tecla == "alternar" else tecla)
         except Rechazada as e:
             logging.warning("La tecla multimedia: %s", e)
 
@@ -288,19 +345,29 @@ class Nuclear:
             import anuncio
 
             self._anuncio = self._anuncio or anuncio.Anuncio(self._del_anuncio, self._mover)
-            dicho, iba, cuando = None, 0.0, 0.0
-            while self._puerta and self._oculto:
+            dicho, iba, cuando, mudo = None, 0.0, 0.0, 0
+            while self._oculto:
                 self._novedad.clear()
-                e, ahora = self.estado(), time.monotonic()
+                try:
+                    e, ahora, mudo = self._mirar(), time.monotonic(), 0
+                except Rechazada:  # con el PC muy ocupado puede no contestar una vez, y no por eso se borra del widget
+                    mudo += 1
+                    if mudo >= MUDO or not self.abierto():
+                        break
+                    self._novedad.wait(1)
+                    continue
                 if p := e["cancion"]:
-                    esta = _id(p), e["suena"], e["duracion"]
-                    if esta != dicho or abs(iba + (ahora - cuando) * e["suena"] - e["segundo"]) > SALTO:
+                    suena = e["suena"] or e["cargando"]  # entre una y otra no se pausa: ya viene la que sigue
+                    foto = next((f["url"] for f in p.get("artwork", {}).get("items", []) if f.get("url")), "")
+                    esta = _id(p), suena, e["duracion"], self._anuncio.tiene(foto)
+                    if esta != dicho or abs(iba + (ahora - cuando) * suena - e["segundo"]) > SALTO and not e["cargando"]:
                         dicho, iba, cuando = esta, e["segundo"], ahora
-                        foto = next((f["url"] for f in p.get("artwork", {}).get("items", []) if f.get("url")), "")
-                        self._anuncio.con_foto(foto, p["title"], _artistas(p), e["suena"], e["segundo"], e["duracion"])
+                        self._anuncio.con_foto(foto, p["title"], _artistas(p), suena, e["segundo"], e["duracion"], self._novedad.set)
                 else:
                     dicho = self._anuncio.quitar()
-                self._novedad.wait(1 if e["suena"] else 3)
+                if e["fallo"]:
+                    self.cuidar()
+                self._novedad.wait(1 if e["suena"] or e["cargando"] else 3)
         except Exception:  # la música sigue, aunque no se vea
             logging.exception("Al anunciar lo que suena")
         finally:
@@ -324,13 +391,25 @@ class Nuclear:
         return bool(self._puerta) and self.estado()["suena"]
 
     def estado(self) -> dict:
-        """{"suena", "pausada", "fallo", "cancion": la pista o None, "duracion"}. Si no está abierto, nada suena."""
+        """{"suena", "pausada", "cargando", "fallo", "cancion": la pista o None, "duracion", "segundo"}. Si no está abierto, nada suena."""
         try:
-            como, item = self.pedir("Playback.getState", 5), self.pedir("Queue.getCurrentItem", 5) or {}
+            return self._mirar()
         except Rechazada:
-            return {"suena": False, "pausada": False, "fallo": False, "cancion": None, "duracion": 0, "segundo": 0}
-        return {"suena": como["status"] == "playing", "pausada": como["status"] == "paused", "fallo": item.get("status") == "error", "cancion": item.get("track"),
-                "duracion": round(como.get("duration") or 0), "segundo": como.get("seek") or 0}
+            return {"suena": False, "pausada": False, "cargando": False, "fallo": False, "cancion": None, "duracion": 0, "segundo": 0}
+
+    def _mirar(self) -> dict:
+        item = self.pedir("Queue.getCurrentItem", 5) or {}
+        for _ in range(3):  # si justo pasa a otra, que no salga con el minuto de la anterior
+            como, antes, item = self.pedir("Playback.getState", 5), item, self.pedir("Queue.getCurrentItem", 5) or {}
+            if item.get("id") == antes.get("id"):
+                break
+        cargando, segundo, dura = item.get("status") == "loading", como.get("seek") or 0, _dura(item.get("track") or {})
+        if cargando:
+            segundo = 0
+        if not dura or segundo >= 3:  # recién puesta, Nuclear todavía da la duración de la anterior
+            dura = como.get("duration") or dura
+        return {"suena": como["status"] == "playing", "pausada": como["status"] == "paused", "cargando": cargando, "fallo": item.get("status") == "error",
+                "cancion": item.get("track"), "duracion": round(dura), "segundo": segundo}
 
     def leer(self) -> dict | None:
         """Qué suena, como lo dice `sonando.Lector`: a este Windows no lo ve."""
@@ -339,89 +418,173 @@ class Nuclear:
         return {"titulo": p["title"], "artista": _artistas(p), "cuadrada": True,
                 "duracion": e["duracion"]}
 
-    def poner(self, temas: list[dict], va: int = 0, segundo: float = 0, suena: bool = True) -> None:
-        """Cambia la cola por estas y espera a que suene la que va. Si no se pudo, lo dice y lo deja callado."""
+    def poner(self, temas: list[dict], va: int = 0, segundo: float = 0, suena: bool = True) -> bool:
+        """Cambia la cola por estas y espera a que suene la que va. Falso si todavía carga: suena sola en cuanto pueda. Si no se pudo, lo dice y queda callado."""
         with self._turno:
-            try:
-                self.abrir()
-                self.pedir("Queue.clearQueue")
-                self.pedir("Playback.setShuffleEnabled", enabled=False)
-                self.pedir("Playback.setRepeatMode", mode="off")
-                self.pedir("Queue.addToQueue", tracks=temas[:MAXIMO])
-                if va:
-                    self.pedir("Queue.goToIndex", index=va)
-                self._vista, self._guardada, self._parecidas, self._otra_vez = "", {}, set(), 0.0
-                if suena:
-                    self.pedir("Playback.play")
-                    self._esperar()
-                    if segundo > 1:
-                        self.pedir("Playback.seekTo", seconds=segundo)
-            except Rechazada:
-                self._no_antes = time.monotonic() + DESCANSO
-                raise
-            self.ultimo, self.callado = True, time.monotonic()
-        self.anunciar()
-        threading.Thread(target=self.cuidar, name="la cola", daemon=True).start()
+            self.abrir()
+            self.pedir("Queue.clearQueue")
+            self.pedir("Playback.setShuffleEnabled", enabled=False)
+            self.pedir("Playback.setRepeatMode", mode="off")
+            self.pedir("Queue.addToQueue", tracks=self.completar(temas[:MAXIMO]))
+            if va:
+                self.pedir("Queue.goToIndex", index=va)
+            self._empezar(_id(temas[0]) if len(temas) == 1 else "", suena)
+            if suena:
+                self.pedir("Playback.play")
+        return self._arrancar(segundo, suena)
 
-    def _esperar(self) -> None:
-        limite = time.monotonic() + (SONANDO if (SUYO / "ytdlp").exists() else PRIMERA)
-        while time.monotonic() < limite:
-            item, como = self.pedir("Queue.getCurrentItem") or {}, self.pedir("Playback.getState")
-            if item.get("status") == "error":
-                break
-            if como["status"] == "playing" and como["seek"] > 0 and item.get("status") == "success":
-                return
-            time.sleep(0.12)
-        logging.warning("Nuclear no pudo poner la canción: %s", item.get("error") or "tardó demasiado")
-        self.pedir("Queue.clearQueue")
-        self.ultimo = False
-        raise Rechazada("Nuclear no pudo ponerla.")
+    def _empezar(self, sola: str = "", suena: bool = True) -> None:
+        self._vista, self._guardada, self._parecidas, self._otra_vez, self._sola = "", {}, set(), 0.0, sola
+        self.ultimo, self.callado, self._fallas, self._no_antes, self._esperando = True, time.monotonic(), 0, 0.0, suena
+        self._descansos, self._primera, self._tercas = 0, "", set()
+
+    def _arrancar(self, segundo: float, suena: bool = True) -> bool:
+        self.anunciar()
+        ya = not suena or self._esperar()
+        if suena and ya and segundo > 1:
+            self.pedir("Playback.seekTo", seconds=segundo)
+        threading.Thread(target=self.cuidar, name="la cola", daemon=True).start()
+        return ya
+
+    def descansa(self) -> bool:
+        """Fallaron varias seguidas: la cola sigue ahí, y vuelve a probar sola en un rato."""
+        return time.monotonic() < self._no_antes
+
+    def _otro_intento(self) -> bool:
+        """La que iba no sonó. Sigue con la próxima que tenga en archivo, y si no hay, con la que viene. Falso si ya van varias: toca descansar."""
+        items, va = self.orden()
+        esta = items[va]
+        self._fallas += 1
+        if suya := next((i for i in items[va + 1:] if self.en_archivo(i["track"])), None):
+            logging.warning("Nuclear no pudo con una canción: sigo con una de las que tiene en archivo")
+            otra_vez = _id(esta["track"]) not in self._tercas  # la que falló queda enseguida: puede que para entonces ya la den
+            self._tercas.add(_id(esta["track"]))
+            self.pedir("Queue.addNext", tracks=[suya["track"], *[esta["track"]] * otra_vez])
+            self.pedir("Queue.goToNext")
+            self.pedir("Queue.removeByIds", ids=[suya["id"], *[esta["id"]] * otra_vez])
+            self.pedir("Playback.play")
+            return True
+        self._primera = self._primera or esta["id"]
+        if self._fallas <= OTRAS and not self._descansos:
+            logging.warning("Nuclear no pudo con una canción: pruebo la que sigue")
+            self._pasar()
+            return True
+        espera = DESCANSOS[min(self._descansos, len(DESCANSOS) - 1)]
+        logging.warning("Nuclear no pudo con %d canciones seguidas: vuelvo a probar en %d minutos", self._fallas, espera // 60)
+        self._no_antes, self._fallas, self._descansos = time.monotonic() + espera, 0, self._descansos + 1
+        return False
+
+    def _volver_a_probar(self) -> None:
+        """Ya descansó: prueba con una sola, la primera que había fallado. Así su lista no se va gastando sin sonar."""
+        primera, self._primera = self._primera, ""
+        items, va = self.orden()
+        if primera != items[va]["id"] and any(i["id"] == primera for i in items):
+            self.pedir("Queue.goToId", id=primera)
+        else:  # Nuclear no repite la que ya está puesta: hay que ponerla otra vez
+            self.pedir("Queue.addNext", tracks=[items[va]["track"]])
+            self.pedir("Queue.goToNext")
+            self.pedir("Queue.removeByIds", ids=[items[va]["id"]])
+        self.pedir("Playback.play")
+
+    def _esperar(self) -> bool:
+        """Sin el turno, para que mientras tanto la pueda pausar o cambiar."""
+        limite = time.monotonic() + SONANDO
+        try:
+            while time.monotonic() < limite:
+                e = self._mirar()
+                if e["suena"] and e["segundo"] > 0 and not e["cargando"] or e["pausada"]:
+                    return True
+                if e["fallo"]:
+                    if self._se_acaba(1):
+                        break
+                    if not self._otro_intento():  # es una lista: no se pierde
+                        return False
+                    limite = time.monotonic() + SONANDO
+                time.sleep(0.12)
+            else:
+                logging.info("Nuclear sigue cargando la canción")
+                return False
+            logging.warning("Nuclear no pudo poner la canción")
+            self.pedir("Queue.clearQueue")
+            self.ultimo = False
+            raise Rechazada("No sonó: o falla el internet, o YouTube no la quiso dar ahora y esa misma versión no está en SoundCloud ni en Bandcamp. No puse otra. Que la pida en un rato.")
+        finally:
+            self._esperando = False
 
     def mandar(self, accion: str) -> bool:
         """Pausar, reanudar, siguiente o anterior. Falso si no le toca a él, porque lo que suena es otra cosa."""
-        if accion not in ("pausar", "reanudar", "siguiente", "anterior") or not (self._puerta or self._guardada):
+        if accion not in ("pausar", "reanudar", "siguiente", "anterior") or not (self._puerta or self._guardada or self.abierto()):
             return False
         with self._turno:
             e = self.estado()
+            if accion == "reanudar" and e["cargando"]:
+                return True
             if accion == "pausar":
+                limite = time.monotonic() + SONANDO
+                while e["cargando"] and time.monotonic() < limite:  # Nuclear arranca lo que carga aunque se le diga que no: se pausa al sonar
+                    time.sleep(0.1)
+                    e = self.estado()
                 if e["suena"]:
                     self.pedir("Playback.pause")
                     self.ultimo, self.callado = True, time.monotonic()
                     self._novedad.set()
                 return e["suena"]
-            if not e["suena"] and not self.ultimo or accion == "reanudar" and e["suena"]:
+            if not (e["suena"] or e["cargando"]) and not self.ultimo or accion == "reanudar" and e["suena"]:
                 return False
             if not e["cancion"]:
                 if not self._guardada:
                     return False
-                self.poner(**self._guardada | {"suena": True})
+                self._volver(self._guardada | {"suena": True})
             if accion != "reanudar":
-                items, va = self.cola()
-                if accion == "siguiente" and va + 1 >= len(items):
-                    self._alargar(items, self.parecidas(items[-1]["track"]))
-                self.pedir("Queue.goToNext" if accion == "siguiente" else "Queue.goToPrevious")
-            self.pedir("Playback.play")
-            self.ultimo = True
+                self._pasar(accion)
+            else:
+                self.pedir("Playback.play")
+            self.ultimo, self._fallas, self._no_antes, self._primera = True, 0, 0.0, ""
             self.anunciar()
             return True
+
+    def _pasar(self, accion: str = "siguiente") -> None:
+        """A otra. Si esta era la última, antes le busca parecidas."""
+        if accion == "siguiente" and self._se_acaba(1):
+            items = self.orden()[0]
+            self._alargar(items, self.parecidas(items[-1]["track"]))
+        self.pedir("Queue.goToNext" if accion == "siguiente" else "Queue.goToPrevious")
+        self.pedir("Playback.play")
+
+    def _se_acaba(self, faltan: int) -> bool:
+        """Si después de esta quedan menos de tantas."""
+        items, va = self.orden()
+        return len(items) - va - 1 < faltan and self.pedir("Playback.getRepeatMode") == "off"
 
     def cola(self) -> tuple[list[dict], int]:
         """(lo que hay en la cola, cuál suena)."""
         c = self.pedir("Queue.getQueue")
         return c["items"], c["currentIndex"]
 
+    def orden(self) -> tuple[list[dict], int]:
+        """Lo mismo, pero como va a sonar: con el aleatorio puesto no es como se ve."""
+        c = self.pedir("Queue.getQueue")
+        items, asi = {i["id"]: i for i in c["items"]}, c.get("playOrder") or {}
+        if not items or set(asi.get("itemIds", [])) != set(items):
+            return c["items"], c["currentIndex"]
+        return [items[i] for i in asi["itemIds"]], asi["currentIndex"]
+
     def agregar(self, temas: list[dict], ya: bool = False) -> None:
         """Después de lo que él pidió y antes de lo que puso Lena por su cuenta; con `ya`, justo después de la que suena."""
+        temas = self.completar(temas)
         with self._turno:
-            items, va = self.cola()
-            donde = va + 1 if ya else next((n for n, i in enumerate(items) if n > va and _id(i["track"]) in self._parecidas), len(items))
-            self.pedir("Queue.addAt", tracks=temas, index=donde)
+            if ya:
+                self.pedir("Queue.addNext", tracks=temas)
+            else:
+                items, va = self.cola()
+                donde = next((n for n, i in enumerate(items) if n > va and _id(i["track"]) in self._parecidas), len(items))
+                self.pedir("Queue.addAt", tracks=temas, index=donde)
             self._parecidas -= {_id(t) for t in temas}
 
     def _como_va(self) -> dict:
-        items, va = self.cola()
-        como = self.pedir("Playback.getState")
-        return {"temas": [i["track"] for i in items], "va": va, "segundo": como["seek"], "suena": como["status"] == "playing"}
+        items, va = self.orden()
+        e, desde = self._mirar(), max(0, va - 20)  # de una cola larga, lo que falta y algo de lo que ya pasó
+        return {"temas": [i["track"] for i in items[desde:]], "va": va - desde, "segundo": e["segundo"], "suena": e["suena"] or e["cargando"]}
 
     def _alargar(self, items: list[dict], parecidas: list[dict]) -> None:
         """Con las que no estén ya."""
@@ -432,45 +595,71 @@ class Nuclear:
 
     def cuidar(self) -> None:
         """Se llama de vez en cuando: salta la que no suena, alarga la cola antes de que se acabe, y lo cierra si lleva rato callado."""
-        if not self._puerta:
+        if not self._puerta and not self.abierto():
             return self._oir_teclas(False)
-        if not self._turno.acquire(blocking=False):
+        if self._esperando or not self._turno.acquire(blocking=False):
             return
         try:
-            e, self._oculto = self.estado(), bool(self._escondidos())
-            self._oir_teclas(self.ultimo and (e["suena"] or time.monotonic() - self.callado < TECLAS) and self._oculto)
-            if e["suena"]:
+            if perdido := not self._puerta:  # lo abrió otro programa de Lena, o dejó de contestar un momento
+                if not self._tocar_la_puerta():
+                    return
+                logging.info("Encontré a Nuclear abierto: sigo pendiente de él")
+                threading.Thread(target=self.al_abrir, daemon=True).start()
+            e, self._oculto, ahora = self.estado(), bool(self._escondidos()), time.monotonic()
+            if perdido:
+                self.ultimo, self.callado = self.ultimo or e["suena"], ahora
+            activa, esta = e["suena"] or e["cargando"] and self.ultimo, _id(e["cancion"] or {})
+            self._oir_teclas(self.ultimo and (activa or ahora - self.callado < TECLAS) and self._oculto)
+            if activa:
                 self.anunciar()
-            if e["fallo"]:
-                logging.warning("Nuclear no pudo con una canción de la cola: sigo con la otra")
-                self.pedir("Queue.goToNext")
-                self.pedir("Playback.play")
+            if not e["cargando"]:
+                self._carga = None
+            elif not self._carga or self._carga[0] != esta:
+                self._carga = esta, ahora
+            if self.ultimo and (e["fallo"] or self._carga and ahora - self._carga[1] > CARGANDO):
+                if ahora < self._no_antes:
+                    return
+                if self._sola and esta == self._sola:  # pidió esa, no una parecida
+                    self.pedir("Queue.clearQueue")
+                    self._sola, self.ultimo, self._carga = "", False, None
+                    threading.Thread(target=self.al_fallar, args=(nombre(e["cancion"]),), daemon=True).start()
+                    return
+                self._carga = None
+                if self._descansos and self._primera:
+                    self._volver_a_probar()
+                elif not self._otro_intento() and ahora - self._avisado > 2 * 3600:
+                    self._avisado = ahora
+                    threading.Thread(target=self.al_fallar, args=("",), daemon=True).start()
                 return
-            if not e["suena"]:
+            if e["suena"]:
+                self._fallas, self._sola, self.ultimo = 0, "", True
+                if self._descansos and not self.en_archivo(e["cancion"]):  # esta sí la dio YouTube
+                    self._descansos, self._primera = 0, ""
+            if not activa:
                 if time.monotonic() - self.callado > QUIETO and self._escondidos():
                     logging.info("Cierro Nuclear: lleva rato callado")
                     self._guardada = self._como_va()
                     self.cerrar()
                 return
             self.callado = time.monotonic()
-            if (esta := _id(e["cancion"] or {})) == self._vista:
+            if esta == self._vista:
                 return
-            items, va = self.cola()
-            if len(items) - va > QUEDAN or self.pedir("Playback.getRepeatMode") != "off":
+            if not self._se_acaba(QUEDAN):
                 self._vista = esta
                 return
+            items = self.orden()[0]
         except Rechazada as e:
             logging.warning("Al cuidar la cola: %s", e)
             return
         finally:
             self._turno.release()
-        if time.monotonic() < self._otra_vez:
+        if not items or time.monotonic() < self._otra_vez:
             return
         self._otra_vez = time.monotonic() + 60
         with contextlib.suppress(Rechazada):  # se busca sin el turno, para no hacer esperar una orden suya
             nuevas = self.parecidas(items[-1]["track"])
             with self._turno:
-                if [i["id"] for i in self.cola()[0]] == [i["id"] for i in items]:
+                if [i["id"] for i in self.orden()[0]] == [i["id"] for i in items]:
                     self._alargar(items, nuevas)
                     self._vista = esta
 

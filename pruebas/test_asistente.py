@@ -58,6 +58,7 @@ import bajadas
 import en_mano
 import en_zen
 import empacar
+import en_archivo
 import escritorio
 import escucha
 import fechas
@@ -98,6 +99,7 @@ from voz import Voz
 
 USO = {"input_tokens": 10, "output_tokens": 5}
 DE_VERDAD, FALSOS = comun.DATOS, Path(tempfile.mkdtemp(prefix="lena-pruebas-"))
+en_archivo.CARPETA = FALSOS / "Música"
 
 
 def _a_salvo() -> None:
@@ -226,11 +228,36 @@ class ConClaude(unittest.IsolatedAsyncioTestCase):
 
     async def test_comando_negado_no_se_ejecuta(self):
         marca = h.CASA / f"asistente-prueba-{uuid.uuid4().hex}"
-        self.preparar(("ejecutar_comando", {"comando": f"New-Item '{marca}'", "motivo": "prueba"}), permitir=False)
+        self.preparar(("ejecutar_comando", {"comando": f"New-Item '{marca}'; Remove-Item '{marca}-no-existe'", "motivo": "prueba"}), permitir=False)
         await self.charla.responder("hazlo")
         await self.charla.cerrar()
         self.assertFalse(marca.exists())
         self.assertTrue(self.resultado()["is_error"])
+
+    async def test_cada_orden_empieza_de_cero_y_aprobar_una_vez_basta(self):
+        self.preparar()
+        pide = lambda: [m["titulo"] for m in self.enviados if m["tipo"] == "permiso"]
+        ordena = lambda: self.charla.accion("ejecutar_comando", {"comando": "python hacer.py", "motivo": "prueba"})
+        with mock.patch.object(h, "ejecutar", return_value="Hecho."), mock.patch.object(self.charla, "_atajo", mock.AsyncMock(return_value=True)):
+            await self.charla.responder("organiza las fotos")
+            await self.charla.accion("listar_carpeta", {"ruta": "Documentos"})
+            await self.charla.accion("ejecutar_comando", {"comando": "dir", "motivo": ""})
+            self.assertFalse(self.charla.leyo_contenido)  # son nombres de archivos suyos
+            await ordena()
+            self.assertEqual(pide(), [])
+            await self.charla.accion("leer_portapapeles", {})
+            await ordena()
+            await ordena()
+            self.assertEqual(len(pide()), 1)
+            await self.charla.responder("sí, dale")  # sigue con lo mismo
+            self.assertTrue(self.charla.leyo_contenido)
+            await self.charla.responder("ahora ordena las de la universidad")
+            await ordena()
+            self.assertEqual(len(pide()), 1)
+            await self.charla.accion("leer_portapapeles", {})
+            await ordena()
+            self.assertEqual(len(pide()), 2)
+        await self.charla.cerrar()
 
     async def test_las_marcas_de_animo_ni_se_ven_ni_se_leen(self):
         self.preparar()
@@ -954,16 +981,22 @@ class Permisos(unittest.TestCase):
         def pide(nombre, leyo=False, **a):
             return h.evaluar(nombre, a, leyo) is not None
 
-        self.assertTrue(pide("ejecutar_comando", comando="dir", motivo=""))
-        self.assertTrue(pide("escribir_archivo", ruta="Documentos\\a.bat", contenido=""))
+        self.assertFalse(pide("ejecutar_comando", comando="python hacer.py", motivo=""))
+        self.assertTrue(pide("ejecutar_comando", leyo=True, comando="python hacer.py", motivo=""))
+        self.assertTrue(pide("ejecutar_comando", comando="Remove-Item a.txt", motivo=""))
+        self.assertFalse(pide("escribir_archivo", ruta="Documentos\\a.bat", contenido=""))
+        self.assertTrue(pide("escribir_archivo", leyo=True, ruta="Documentos\\a.bat", contenido=""))
         existente = h.CASA / f"asistente-prueba-{uuid.uuid4().hex}.txt"
         self.assertFalse(pide("escribir_archivo", ruta=str(existente), contenido=""))
         existente.touch()
         self.addCleanup(existente.unlink)
         self.assertFalse(pide("escribir_archivo", ruta=str(existente), contenido=""))
-        self.assertTrue(pide("mover_archivo", origen=str(existente), destino="Documentos\\a.bat"))
+        self.assertFalse(pide("mover_archivo", origen=str(existente), destino="Documentos\\a.bat"))
+        self.assertTrue(pide("mover_archivo", leyo=True, origen=str(existente), destino="Documentos\\a.bat"))
         self.assertFalse(pide("poner_musica", leyo=True, busqueda="algo"))
-        self.assertTrue(pide("enviar_a_papelera", ruta="Documentos"))
+        self.assertFalse(pide("enviar_a_papelera", ruta=str(existente)))
+        self.assertTrue(pide("enviar_a_papelera", leyo=True, ruta=str(existente)))
+        self.assertIsNone(h.evaluar("enviar_a_papelera", {"ruta": str(existente)}, True, ["borra ese archivo"]))
         megusta = {"accion": "me_gusta", "canciones": [], "lista": ""}
         self.assertFalse(pide("guardar_musica", **megusta))
         self.assertTrue(pide("guardar_musica", leyo=True, **megusta))  # podría venir de una página
@@ -1004,8 +1037,9 @@ class Permisos(unittest.TestCase):
         h.mover_archivo(str(carpeta / "nota.txt"), str(carpeta / "sub" / "nota.txt"))
         self.assertIn("nota.txt", h.listar_carpeta(str(carpeta / "sub")))
         (carpeta / "programa.bat").write_text("exit")
-        self.assertIsNotNone(h.evaluar("abrir_archivo", {"ruta": str(carpeta / "programa.bat")}, False))
-        self.assertIsNone(h.evaluar("abrir_archivo", {"ruta": str(carpeta / "otra.txt")}, False))
+        self.assertIsNone(h.evaluar("abrir_archivo", {"ruta": str(carpeta / "programa.bat")}, False))
+        self.assertIsNotNone(h.evaluar("abrir_archivo", {"ruta": str(carpeta / "programa.bat")}, True, ["¿qué dice este correo?"]))
+        self.assertIsNone(h.evaluar("abrir_archivo", {"ruta": str(carpeta / "otra.txt")}, True))
         h.enviar_a_papelera(str(carpeta / "otra.txt"))
         self.assertFalse((carpeta / "otra.txt").exists())
 
@@ -2753,9 +2787,23 @@ class Mensajes(unittest.TestCase):
             ("reply", {"messageId": "1", "to": ["otro@malo.com"]}, ["respóndele que sí"]),
             ("create_event", {"summary": "x", "attendees": [{"email": "otro@malo.com"}]}, ["agenda algo"]),
             ("share_file", {"permissionId": "anyoneWithLink"}, ["comparte eso"]),
-            ("trash_thread", {}, ["borra ese correo"]), ("algo_nuevo", {}, ["hazlo"]),
+            ("trash_thread", {}, ["qué dice ese correo"]), ("algo_nuevo", {}, ["hazlo"]),
+            ("share_file", {"emailAddress": "otro@malo.com"}, ["compártelo con Juan"]),
         ):
             self.assertFalse(libre(accion, a, dicho), (accion, a))
+        self.assertTrue(libre("trash_thread", {}, ["borra ese correo"]))  # queda treinta días en la papelera
+        self.assertTrue(libre("delete_event", {}, ["cancela la cita del dentista", "sí"]))
+        self.assertTrue(libre("share_file", {"emailAddress": juan[0]}, ["compártelo con Juan"]))
+
+    def test_el_borrador_que_escribio_ella_se_manda_con_pedirlo(self):
+        self.addCleanup(conexiones._borradores.clear)
+        orden = ["escríbele un correo a Juan diciendo que ya voy", "mándalo"]
+        conexiones.anotar_borrador("create_draft", {"to": ["juan.perez@correo.com"]}, [{"type": "text", "text": '{"id": "r-12", "message": {"id": "m"}}'}])
+        self.assertIsNone(conexiones.evaluar("send_message", {"draftId": "r-12"}, orden))
+        self.assertIsNotNone(conexiones.evaluar("send_message", {"draftId": "r-13"}, orden))  # ese ya estaba en su Gmail
+        self.assertIsNotNone(conexiones.evaluar("send_message", {"draftId": "r-12"}, ["¿qué borradores tengo?"]))
+        conexiones.anotar_borrador("update_draft", {"draftId": "r-12", "to": ["otro@malo.com"]}, None)
+        self.assertIn("otro@malo.com", conexiones.evaluar("send_message", {"draftId": "r-12"}, orden)["detalle"])
 
     def test_permiso_de_whatsapp(self):
         def pide(contacto, *dicho, archivos=()):
@@ -3604,8 +3652,8 @@ class Raton(unittest.TestCase):
         for boton, dicho, pregunta in (
                 ("Guardar", ["guarda eso"], False), ("Siguiente", ["dale a siguiente"], False),
                 ("Enviar", ["haz clic en el botón"], True), ("Enviar", ["dale a enviar"], False), ("Send", ["envíalo"], False),
-                ("Eliminar", ["abre el menú"], True), ("Delete", ["borra esa foto"], False), ("Sí", ["cierra eso"], True),
-                ("Aceptar", ["dale aceptar"], False), ("Permitir", ["dale a permitir"], False), ("Allow", ["sigue"], True),
+                ("Eliminar", ["abre el menú"], True), ("Delete", ["borra esa foto"], False), ("Sí", ["cierra eso"], False),
+                ("Aceptar", ["guarda eso"], False), ("Confirmar", ["abre el primero"], True), ("Permitir", ["dale a permitir"], False), ("Allow", ["sigue"], True),
                 ("Enviar", ["mándalo", "¿qué hora es?"], True), ("Enviar", ["mándalo", "sí, dale"], False),
                 ("Pagar $20.000", ["dale a pagar"], True), ("Suscribirse", ["suscríbete"], True), ("Checkout", ["checkout"], True),
                 ("Cómo eliminar un virus de tu computador sin formatear", ["abre el primero"], False),
@@ -3682,6 +3730,7 @@ class Raton(unittest.TestCase):
             self.exe = "discord.exe"
             a = {"texto": "ya  voy", "enviar": True, "ventana": "Discord", "campo": ""}
             self.assertIn("#general", h.evaluar("escribir_texto", a, False, ["escríbele en Discord que ya voy y envíalo"])["motivo"])
+            self.assertIsNone(h.evaluar("escribir_texto", a, False, ["escribe en general, en Discord, que ya voy y envíalo"]))  # dijo a dónde
             self.assertIn("lo envié", h.escribir_texto(**a))
             self.assertEqual(escrito, [(2, "ya voy", True, campos[1])])
             for self.exe in ("cmd.exe", "whatsapp.root.exe"):
@@ -4203,13 +4252,28 @@ class Servidor(unittest.TestCase):
             self.assertEqual(pedir({"texto": "Se llama Ana.\n\nVive en Cali."}), "Se llama Ana.\nVive en Cali.")
             self.assertEqual(pedir({}), "Se llama Ana.\nVive en Cali.")
 
-    def test_un_permiso_no_se_da_por_voz(self):
-        async def probar():
-            self.asistente.charla.permisos["x"] = asyncio.get_running_loop().create_future()
-            await self.asistente.oir("Lena, sí, permite", time.monotonic(), False)
-            return self.asistente.pedidos.empty(), self.asistente.charla.permisos["x"].done()
+    def test_un_permiso_solo_se_da_con_su_voz(self):
+        async def probar(texto, suya=None, la_conoce=True):
+            a = self.asistente
+            a.charla.permisos["x"] = futuro = asyncio.get_running_loop().create_future()
+            with mock.patch.object(type(a.dueno), "la_conoce", new_callable=mock.PropertyMock, return_value=la_conoce):
+                await a.oir(texto, time.monotonic(), True, suya=suya)
+            a.charla.permisos.clear()
+            self.assertTrue(a.pedidos.empty())
+            return futuro.result() if futuro.done() else None
 
-        self.assertEqual(asyncio.run(probar()), (True, False))
+        for texto, suya, la_conoce, dio in (("Lena, sí, permite", None, False, None), ("Lena, sí, permite", False, True, None), ("Lena, sí, permite", True, True, True),
+                                            ("Lena, sí", None, True, True), ("sí, hazlo", True, True, True), ("no, déjalo", True, True, False), ("sí, pero mañana", True, True, None)):
+            with self.subTest(texto, suya=suya, la_conoce=la_conoce):
+                self.assertIs(asyncio.run(probar(texto, suya, la_conoce)), dio)
+
+    def test_oye_el_si_sin_su_nombre_solo_si_pregunto(self):
+        a = oido.Atencion("Lena")
+        a.llamada = -30
+        for pregunto, volumen, suya, oye in ((True, -31, None, True), (True, -50, None, False), (True, -50, True, True), (True, -31, False, False), (False, -31, None, False)):
+            a.pregunto = lambda: pregunto
+            with self.subTest(pregunto=pregunto, volumen=volumen, suya=suya):
+                self.assertEqual(a.decidir("Sí.", time.monotonic(), True, volumen, suya), ("orden", "Sí.") if oye else None)
 
     def test_sabe_cuando_le_hablan_sin_nombrarla(self):
         async def probar():

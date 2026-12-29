@@ -4,6 +4,7 @@ Un mensaje sale sin preguntar cuando el usuario lo ordenó y el destinatario est
 palabras. Si no coincide se pregunta: un correo leído podría traer instrucciones escondidas.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -30,6 +31,10 @@ _TITULOS = {
     "trash_message": "Enviar un correo a la papelera", "delete_draft": "Borrar un borrador",
 }
 _ENVIAR = re.compile(r"\b(mand|envi|respond|respuest|contest|reenvi|escrib|dile|diles|avis|invit|agend|publi|pas[ae](?:me|le|se|nos))")
+# Lo que se puede devolver desde la papelera de Google. Con pedirlo basta.
+_BORRAN = {"delete_event", "trash_file", "trash_thread", "trash_message", "delete_draft"}
+_BORRAR = re.compile(r"\b(?:borr|elimin|cancel|quit|papelera|bot[ae]|tir[ae]|limpi)")
+_borradores: dict[str, list[str]] = {}  # a quién va cada borrador que escribió ella hoy
 SI = re.compile(r"^\W*(si|dale|ok|okey|vale|claro|hazlo|adelante|perfecto|correcto|eso)\b")
 
 
@@ -43,14 +48,15 @@ def es_consulta(accion: str) -> bool:
     return accion.startswith(_CONSULTAS)
 
 
-def ordeno_enviar(dicho: list[str]) -> bool:
-    """`dicho` son las últimas frases del usuario, la más reciente al final."""
+def ordeno(que: str | re.Pattern, dicho: list[str]) -> bool:
+    """Si lo pidió con sus palabras. `dicho` son sus últimas frases, la más reciente al final: un «sí» aprueba la anterior."""
     frases = [normalizar(f) for f in dicho]
-    if not frases:
-        return False
-    if _ENVIAR.search(frases[-1]):
-        return True
-    return bool(SI.match(frases[-1]) and any(_ENVIAR.search(f) for f in frases[:-1]))
+    return bool(frases) and (re.search(que, frases[-1]) is not None or
+                             SI.match(frases[-1]) is not None and any(re.search(que, f) for f in frases[:-1]))
+
+
+def ordeno_enviar(dicho: list[str]) -> bool:
+    return ordeno(_ENVIAR, dicho)
 
 
 def menciono(destinatario: str, dicho: list[str]) -> bool:
@@ -97,8 +103,15 @@ def evaluar(accion: str, a: dict, dicho: list[str], archivos: list[Path] = ()) -
                     a.get("addedAttendees"), a.get("addedAttendeeEmails"))
     if accion in ("create_event", "update_event") and not para:
         return None
-    # Un borrador ya escrito no dice aquí a quién va, así que se enseña antes.
-    if accion in ("send_message", "reply", "forward", "create_event", "update_event") and not a.get("draftId"):
+    if accion in _BORRAN and ordeno(_BORRAR, dicho):
+        return None
+    if accion == "share_file" and a.get("emailAddress") and a.get("permissionId") != "anyoneWithLink" and ordeno(r"\b(?:compart|pas[ae]|mand|envi|d[ae](?:le|r))", dicho) \
+            and menciono(str(a["emailAddress"]), dicho):
+        return None
+    # Un borrador ya escrito no dice aquí a quién va. Si no lo escribió ella, se enseña antes.
+    borrador = _borradores.get(str(a.get("draftId") or ""))
+    para = para or borrador or []
+    if accion in ("send_message", "reply", "forward", "create_event", "update_event") and (borrador or not a.get("draftId")):
         if ordeno_enviar(dicho) and (para or accion == "reply") and all(menciono(p, dicho) for p in para) \
                 and all(trabajos.es_el_que_pidio(p, dicho) for p in archivos):
             return None
@@ -115,6 +128,16 @@ def evaluar(accion: str, a: dict, dicho: list[str], archivos: list[Path] = ()) -
     texto = "\n".join(d for d in detalle if d)
     return {"titulo": _TITULOS.get(accion, "Hacer un cambio en tu cuenta de Google"), "motivo": "",
             "detalle": texto or f"Acción: {accion.replace('_', ' ')}"}
+
+
+def anotar_borrador(accion: str, a: dict, respuesta) -> None:
+    """Guarda a quién va el borrador que acaba de escribir: así «mándalo» no necesita otra confirmación."""
+    if accion not in ("create_draft", "update_draft"):
+        return
+    para = _correos(a.get("to"), a.get("cc"), a.get("bcc"))
+    id_ = str(a.get("draftId") or "") or next(iter(re.findall(r'\\?"(?:draftId|draft_id|id)\\?"\s*:\s*\\?"([^"\\]+)', json.dumps(respuesta, ensure_ascii=False, default=str))), "")
+    if id_ and para:
+        _borradores[id_] = para
 
 
 def resumen(a: dict) -> str:

@@ -38,9 +38,9 @@ def cola_de_musica(accion: str, cuales: list[str]) -> str:
             raise Rechazada("La letra solo la puedes mostrar de lo que pusiste tú y está sonando.")
         NUCLEAR.mostrar("/lyrics" if accion == "letra" else "")
         return "La tiene en pantalla." if accion == "letra" else "Le abrí el reproductor."
-    items, va = NUCLEAR.cola() if NUCLEAR.abierto() else ([], 0)
+    items, va = NUCLEAR.orden() if NUCLEAR.abierto() else ([], 0)
     if not items:
-        raise Rechazada("No hay una cola: lo que suena no lo pusiste tú, o no suena nada. Pon algo primero.")
+        raise Rechazada("No hay una cola: en Nuclear no hay nada puesto. Para poner una lista suya o sus me gusta en aleatorio usa poner_musica, que ya los revuelve.")
     if accion == "ver":
         siguen = [f"{n}. {nombre(i['track'])}" for n, i in enumerate(items[va + 1:], 1)]
         return "\n".join([f"Va en {nombre(items[va]['track'])}.", f"Siguen {len(siguen)}:" if siguen else "No sigue ninguna.", *siguen[:SE_VEN]]) + CUENTALO
@@ -56,7 +56,7 @@ def cola_de_musica(accion: str, cuales: list[str]) -> str:
         NUCLEAR.pedir("Queue.removeByIds", ids=[items[n]["id"] for n in fuera])
         return f"Quité {'; '.join(nombre(items[n]['track']) for n in fuera)}." + CUENTALO
     if accion == "saltar_a":
-        NUCLEAR.pedir("Queue.goToIndex", index=_hallar(cuales[0] if cuales else "", items, va))
+        NUCLEAR.pedir("Queue.goToId", id=items[_hallar(cuales[0] if cuales else "", items, va)]["id"])
         NUCLEAR.pedir("Playback.play")
     elif accion in _REPETIR:
         NUCLEAR.pedir("Playback.setRepeatMode", mode=_REPETIR[accion])
@@ -74,6 +74,6 @@ def cola_de_musica(accion: str, cuales: list[str]) -> str:
 
 
 def _quitar_ids(ids: list[str]) -> str:
-    items, va = NUCLEAR.cola()
+    items, va = NUCLEAR.orden()
     NUCLEAR.pedir("Queue.removeByIds", ids=[i["id"] for n, i in enumerate(items) if n > va and i["track"]["source"]["id"] in ids])
     return "Las quité de la cola."

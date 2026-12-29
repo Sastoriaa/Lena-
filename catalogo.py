@@ -17,6 +17,7 @@ from functools import lru_cache
 
 import gustos
 from comun import DATOS, Rechazada, escribir_json, leer_json, normalizar
+import nuclear
 from nuclear import NUCLEAR, pista
 from tocadiscos import TOCADISCOS
 
@@ -26,7 +27,7 @@ ME_GUSTA = "LM"
 LISTAS = DATOS / "mis_listas.json"  # una copia de sus me gusta y sus listas: así suenan de una, y son suyas aunque un día no tenga la cuenta
 COPIAR_CADA = 3  # días
 TIPOS = ["cancion", "artista", "album", "lista", "ambiente", "mi_mezcla", "mis_me_gusta"]
-SIN_CUENTA = "Eso saldría de su cuenta de YouTube Music, que no está abierta, y no hace falta: sus listas y me gusta están en su PC, y lo que más oye, en mas_escuchado."
+SIN_CUENTA = "De eso no hay nada en su PC. Sus listas y me gusta están en su reproductor, y lo que más oye, en mas_escuchado: no hace falta ninguna cuenta."
 
 
 # ---------- La cuenta ----------
@@ -74,13 +75,13 @@ def _pedir(funcion, *a, **k):
         return funcion(*a, **k)
     except requests.RequestException as e:
         logging.warning("YouTube Music: %s", type(e).__name__)
-        raise Rechazada("YouTube Music no contestó.")
+        raise Rechazada("El catálogo de canciones no contestó: puede ser el internet.")
     except YTMusicServerError as e:
         logging.warning("YouTube Music respondió con un error en %s", getattr(funcion, "__name__", "?"))
-        raise Rechazada("YouTube Music no lo permitió.")
+        raise Rechazada("El catálogo de canciones no lo permitió.")
     except (YTMusicError, KeyError, IndexError, TypeError, ValueError) as e:
         logging.warning("YouTube Music cambió algo: %s en %s", type(e).__name__, getattr(funcion, "__name__", "?"))
-        raise Rechazada("YouTube Music contestó algo que no entiendo. Puede que haya cambiado por dentro.")
+        raise Rechazada("El catálogo de canciones contestó algo que no entiendo. Puede que haya cambiado por dentro.")
 
 
 def aprender_de_la_cuenta() -> None:
@@ -116,6 +117,7 @@ def al_dia() -> None:
 # ---------- La copia de sus listas ----------
 
 _candado = threading.Lock()
+_duran: dict[str, int] = {}  # cuántos segundos duran las que se han buscado
 
 
 def _copia() -> dict:
@@ -123,19 +125,37 @@ def _copia() -> dict:
     return leer_json(LISTAS, {"fecha": "", "listas": []})
 
 
+def con_pistas() -> list[tuple[str, list[dict]]]:
+    """Sus listas y sus me gusta, con las canciones como las entiende Nuclear."""
+    return [(x["nombre"], [pista(id_, titulo, quienes, dura) for id_, titulo, quienes, dura, *_ in x["temas"]]) for x in _copia()["listas"] if x["temas"]]
+
+
 def _resumida(p: dict) -> list:
     return [p["source"]["id"], p["title"], [a["name"] for a in p["artists"]], round(p.get("durationMs", 0) / 1000), p["artwork"]["items"][0]["url"]]
 
 
+def segundos(c: dict) -> int:
+    dura = c.get("duration_seconds") or 0
+    if not dura and re.fullmatch(r"(\d+:)?\d+:\d+", largo := str(c.get("length") or c.get("duration") or "")):
+        for n in largo.split(":"):
+            dura = dura * 60 + int(n)
+    return dura
+
+
+def completar(temas: list[dict]) -> list[dict]:
+    """Con cuánto dura cada una, si ya se sabe: así, cuando YouTube no la da, se reconoce la misma grabación en otro lado. No pregunta nada afuera."""
+    if all(t.get("durationMs") for t in temas):
+        return temas
+    import canciones  # él carga este módulo
+    duran = canciones.duraciones() | {t[0]: t[3] for x in _copia()["listas"] for t in x["temas"] if t[3]} | _duran
+    return [t if t.get("durationMs") or not (s := duran.get(t["source"]["id"])) else t | {"durationMs": s * 1000} for t in temas]
+
+
 def como_pista(c: dict) -> dict:
     """De como la cuenta YouTube Music a como la entiende Nuclear."""
-    segundos = c.get("duration_seconds") or 0
-    if not segundos and re.fullmatch(r"(\d+:)?\d+:\d+", largo := str(c.get("length") or c.get("duration") or "")):
-        for n in largo.split(":"):
-            segundos = segundos * 60 + int(n)
     fotos = c.get("thumbnails") or c.get("thumbnail") or []
     foto = next((f["url"] for f in reversed(fotos) if f.get("url") and f.get("width") == f.get("height")), "") if isinstance(fotos, list) else ""
-    return pista(c["videoId"], c["title"], [a["name"] for a in c.get("artists") or [] if a.get("name")], segundos, foto)
+    return pista(c["videoId"], c["title"], [a["name"] for a in c.get("artists") or [] if a.get("name")], segundos(c), foto)
 
 
 def _pistas(temas: list[dict]) -> list[dict]:
@@ -232,7 +252,9 @@ def _mejor(que: str, hallados: list[dict], campo: str = "title") -> dict | None:
 
 
 def _buscar(que: str, tipo: str, cuantos: int = 10) -> list[dict]:
-    return _pedir(_abierto().search, que, filter=tipo, limit=cuantos)[:cuantos]
+    halladas = _pedir(_abierto().search, que, filter=tipo, limit=cuantos)[:cuantos]
+    _duran.update({c["videoId"]: s for c in halladas if c.get("videoId") and (s := segundos(c))})
+    return halladas
 
 
 _SIN_PESO = {"de", "del", "la", "el", "los", "las", "un", "una", "y", "en", "con", "the", "of", "a", "and", "feat", "ft"}
@@ -273,14 +295,14 @@ def cancion(que: str) -> dict:
     """La que más se parece a lo pedido. Entre las que se parecen igual, la que no trae de más («PRIDE», no «Pride and Joy») ni es otra versión que
     no pidió, y la primera."""
     if not (hallada := _la_que_pidio(que, "songs")):
-        raise Rechazada("YouTube Music no encontró esa canción.")
+        raise Rechazada("Esa canción no está en el catálogo.")
     return hallada
 
 
 def _artista(nombre: str) -> dict:
     hallado = _mejor(nombre, _buscar(nombre, "artists", 5), "artist")
     if not hallado:
-        raise Rechazada("YouTube Music no encontró a ese artista.")
+        raise Rechazada("Ese artista no está en el catálogo.")
     return _pedir(_abierto().get_artist, hallado["browseId"])
 
 
@@ -327,12 +349,26 @@ def _de_la_copia(x: dict, que: str) -> tuple[str, str, str, list[dict]]:
     return f"https://music.youtube.com/watch?v={temas[0]['source']['id']}" + (f"&list={x['id']}" if x["id"] else ""), temas[0]["title"], que, temas
 
 
+def _armada_alla(que: str) -> tuple[str, list[dict]] | None:
+    """(nombre, canciones revueltas) de una lista que hizo él mismo en Nuclear."""
+    if not nuclear.se_puede():
+        return None
+    NUCLEAR.abrir()  # ahí va a sonar de todos modos
+    listas, parecido = _en_nuclear(), lambda n: SequenceMatcher(None, normalizar(que), normalizar(n)).ratio()
+    if not (cual := max((n for n in listas if parecido(n) >= 0.75), key=parecido, default="")):
+        return None
+    temas = [i["track"] for i in (NUCLEAR.pedir("Playlists.getPlaylist", 30, id=listas[cual]) or {}).get("items", [])]
+    return (cual, random.sample(temas, len(temas))) if temas else None
+
+
 def lo_que_pide(busqueda: str, tipo: str) -> tuple[str, str, str, list[dict]]:
     """(dirección, título de la primera canción, qué es, las canciones en el orden en que van a sonar)."""
     if tipo == "mis_me_gusta" and (x := copiada("", ME_GUSTA)):
         return _de_la_copia(x, "las canciones que le gustan")
     if tipo == "lista" and (x := copiada(busqueda)):
         return _de_la_copia(x, f"la lista «{x['nombre']}»")
+    if tipo == "lista" and (x := _armada_alla(busqueda)):
+        return "", x[1][0]["title"], f"la lista «{x[0]}»", x[1]
     if tipo == "mi_mezcla":
         import oidas  # él carga este módulo
         if oidas.hay() and (temas := oidas.mezcla()):
@@ -356,7 +392,7 @@ def lo_que_pide(busqueda: str, tipo: str) -> tuple[str, str, str, list[dict]]:
             lista, que = x and (x.get("playlistId") or x["browseId"].removeprefix("VL")), x and f"la lista «{x['title'][:80]}»"
             y, revuelta = (_con_cuenta() if mia else y), bool(mia)
     if not lista:
-        raise Rechazada("YouTube Music no encontró eso.")
+        raise Rechazada("Eso no está en el catálogo.")
     temas = [t for t in _pedir(y.get_watch_playlist, playlistId=lista, limit=100)["tracks"] if t.get("videoId")]
     if not temas:
         raise Rechazada("Esa lista está vacía o no se puede reproducir.")
@@ -465,4 +501,4 @@ def guardar(accion: str, canciones: list[str], lista: str, exacta: dict | None =
     return f"Hecho, {accion.replace('_', ' ')}: {cuales}."
 
 
-NUCLEAR.parecidas, NUCLEAR.al_abrir = parecidas, pasar_listas
+NUCLEAR.parecidas, NUCLEAR.completar, NUCLEAR.al_abrir = parecidas, completar, pasar_listas

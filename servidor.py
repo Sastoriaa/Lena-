@@ -17,7 +17,9 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.routing import Mount, WebSocketRoute
+from starlette.requests import Request
+from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.routing import Mount, Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -43,6 +45,7 @@ import cuaderno
 import dia
 import dictado
 import dinero
+import en_archivo
 import en_mano
 import encargos
 import entrenar
@@ -82,7 +85,7 @@ import voz_alta
 from comun import frente, programa
 from herramientas import BASE, DATOS
 from mensajes import CUENTALO
-from oido import SONIDOS, Atencion, Oido, llama_a_alguien, separar_nombre
+from oido import SONIDOS, Atencion, Oido, llama_a_alguien, separar_nombre, si_o_no
 from voz import Voz
 from nuclear import NUCLEAR
 from tocadiscos import TOCADISCOS
@@ -173,6 +176,7 @@ class Asistente:
                          self._sigue_hablando, cuaderno.en_eso)
         self.voz.espera = lambda: self.oido.le_habla and self.oido.activo.is_set()
         self.atencion.contando = cuaderno.en_eso
+        self.atencion.pregunto = lambda: bool(self.charla.permisos)
         self.sin_microfono = False  # y no ha quitado el aviso
         canciones.OIDO = quiso.OIDO = self.oido
         self.dijo = ""  # lo último que contestó
@@ -252,7 +256,7 @@ class Asistente:
             "entrena": {"puede": entrenar.se_puede(), "ahora": bool(self.entrena), "suyo": escucha.cual() == escucha.SUYA, "minimo": entrenar.MINIMO, "ultimo": entrenar.ultimo()},
             "conoce_voz": self.dueno.la_conoce, "puede_conocerla": self.dueno.lista,
             "voces": self._voces(), "clave_voz": nube.CLAVE.exists() or nube.CLAVE_FISH.exists(),
-            "tocadiscos": {"puede": tocadiscos.se_puede(), "cuenta": TOCADISCOS.con_cuenta(), "entrando": TOCADISCOS.entrando},
+            "tocadiscos": {"hace_falta": not NUCLEAR.sirve(), "puede": tocadiscos.se_puede(), "cuenta": TOCADISCOS.con_cuenta(), "entrando": TOCADISCOS.entrando},
             "prepara": self.voz.faltan > 0,
             "revisado": self.avisador.revisado, "lleva": self.lleva, "carga": self.cargando, "fichas": self._fichas(), "telegram": self.telegrama.para_ajustes(),
             "dicta": self.dicta, "puede_dictar": bool(mano.DICTAR),
@@ -405,6 +409,7 @@ class Asistente:
                 self.voz.recibir(self.decir(m["texto"]), "triste")
         elif m["tipo"] == "permiso":
             self.a_ventana("avisar:" + m["titulo"])
+            self.voz.recibir(self.decir(f"{m['titulo']}, ¿lo hago?") + " ")
         elif m.get("cambio") and m.get("nombre") == "calendario":
             self.avisador.revisar_pronto()
         if m["tipo"] == "texto":
@@ -930,7 +935,11 @@ class Asistente:
         self.dictado.iniciar()
         self.musica.iniciar()
         gustos.OYENTE.iniciar()
-        threading.Thread(target=NUCLEAR.cerrar, daemon=True).start()  # si ella se cerró mal, quedó sonando donde no se ve
+        NUCLEAR.al_fallar = lambda cual: asyncio.run_coroutine_threadsafe(self._contar(avisos.Aviso("recado", *(
+            (f"No pude ponerte {cual}: YouTube no la quiso dar y esa misma versión no está en otro lado. No puse otra.", f"le contó que {cual} no se pudo poner") if cual else
+            ("YouTube está rechazando las canciones ahora mismo. Tu lista sigue ahí, y yo la vuelvo a probar sola, cada vez con más espera para que se le pase.", "le contó que YouTube está rechazando la música")))), self.ciclo)
+        threading.Thread(target=en_archivo.mirar, daemon=True).start()
+        threading.Thread(target=NUCLEAR.retomar, daemon=True).start()  # si ella se cerró mal, quedó sonando donde no se ve
         self._musica_al_dia()
         if not self.ajustes["microfono"]:
             self.oido.activo.clear()
@@ -1433,6 +1442,14 @@ class Asistente:
                 return
         if encima and not self.pausada:  # tardó tanto que ella ya había seguido
             encima, ocupada = False, self.ocupada or self.hablando
+        # Con su voz. Un «sí» suelto es muy corto para reconocerla: ahí vale si la nombró o sonó tan cerca como cuando la llamó.
+        if self.charla.permisos and self.dueno.la_conoce and suya is not False and (suya or not (sin_nombre and encima)) \
+                and (si := si_o_no(texto if sin_nombre else orden)) is not None:
+            for id_ in list(self.charla.permisos):
+                self.charla.resolver_permiso(id_, si)
+            if encima:
+                await self.seguir()
+            return
         if encima and (self.charla.permisos or sin_nombre and (self._acompana(texto) or await self._en_llamada())):
             await self.seguir()
             if reacciones.se_rio(texto) and suya is not False:
@@ -1441,7 +1458,7 @@ class Asistente:
         if suya and sin_nombre and not encima and self.atencion.hasta < inicio <= self.atencion.hasta_suya and await self._en_llamada():
             return  # habla con quien está en la llamada
         if self.charla.permisos:
-            # Un permiso solo se responde en pantalla, nunca por una voz cualquiera.
+            # Si no se sabe que es su voz, un permiso solo se responde en pantalla.
             if separar_nombre(texto, self.ajustes["nombre"]) is not None and not self.hablando:
                 self.a_ventana("avisar:Estoy esperando que confirmes algo en mi ventana.")
                 self.voz.recibir(self.decir("Estoy esperando que confirmes algo en mi ventana.") + " ")
@@ -1738,6 +1755,17 @@ def crear_app(asistente: Asistente) -> Starlette:
             TOCADISCOS.se_fue(ws)
             await asistente.estado()
 
+    async def mi_musica(pide: Request) -> Response:
+        """El complemento de Nuclear pregunta si tiene una canción en archivo, y después pide el archivo."""
+        if "sec-fetch-site" in pide.headers or "origin" in pide.headers:  # lo pide una página abierta en un navegador
+            return Response(status_code=403)
+        if clave := pide.path_params.get("clave"):
+            p = await asyncio.to_thread(en_archivo.ruta, clave)
+            return FileResponse(p, media_type=en_archivo.SIRVEN[p.suffix.lower()]) if p else Response(status_code=404)
+        q = pide.query_params
+        ms = float(q["ms"]) if re.fullmatch(r"\d{1,9}(?:\.\d+)?", q.get("ms", "")) else 0
+        return JSONResponse(await asyncio.to_thread(en_archivo.buscar, q.get("titulo", ""), q.getlist("quien"), ms / 1000, q.get("id", "")))
+
     @contextlib.asynccontextmanager
     async def vida(_app):
         tarea = asyncio.create_task(asistente.trabajar())
@@ -1746,7 +1774,7 @@ def crear_app(asistente: Asistente) -> Starlette:
         await asyncio.gather(tarea, return_exceptions=True)
 
     return Starlette(
-        routes=[WebSocketRoute("/canal", canal), WebSocketRoute("/tocadiscos", disco),
+        routes=[WebSocketRoute("/canal", canal), WebSocketRoute("/tocadiscos", disco), Route("/mi-musica", mi_musica), Route("/mi-musica/{clave}", mi_musica),
                 Mount("/atlas-datos", Interfaz(directory=DATOS / "programas/Atlas", check_dir=False)), Mount("/", Interfaz(directory=BASE / "web", html=True))],
         middleware=[Middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])],
         lifespan=vida,

@@ -30,6 +30,7 @@ import caracter
 import charlas
 import conectores
 import conexiones
+import cuidado
 import dia as el_dia
 import en_mano
 import fallos
@@ -49,6 +50,7 @@ import trucos
 import vgc
 import vuelta
 from comun import DIAS, LINUX, SIN_VENTANA
+from nuclear import NUCLEAR
 
 # Con el plan de quien la usa, o con su cuenta de API. La versión pública va con API (la cambia `publicar.py`): Anthropic no deja que un
 # programa para otras personas ofrezca entrar con una suscripción de claude.ai.
@@ -92,6 +94,12 @@ PRIVADO = {"gmail", "calendario", "drive", "ver_contactos", "leer_archivo", "ver
 DUENO = "la persona dueña de este PC"
 VISITA = "una visita"
 SEGUNDOS_VISITA = SEGUNDOS_PRIVADO = 120
+_EN_NUCLEAR = ("Su música vive en su PC: suena en Nuclear, su reproductor, que es de código abierto, y ahí están sus listas y sus me gusta, que tú creas y cambias. YouTube Music ya no se usa: no se lo "
+               "propongas, no lo abras, no le pidas esa cuenta ni digas que algo no se puede por ella. Para poner y manejar la música bastan poner_musica, controlar_sonido, cola_de_musica y "
+               "guardar_musica: si no lo pide, no abras el reproductor ni lo mires en la pantalla, y no pruebes otros caminos con usar_programa. "
+               "Si el archivo de una canción está en su carpeta Música, suena de ahí y sin YouTube, aunque la pida como siempre: qué tiene lo dice mi_musica con archivos. "
+               "Si YouTube no quiere dar una canción, sola busca la misma grabación en SoundCloud y Bandcamp; si no está, no pongas un cover, un vivo ni otra versión sin que él diga que sí. Si algo falla, dile en una frase qué falló y ya.")
+_SIN_NUCLEAR = "Su música la pones tú por detrás, con poner_musica, y sus listas y sus me gusta están en su PC: las creas y las cambias sin ninguna cuenta."
 _SE_ACUESTA = re.compile(r"\bbuenas noches\b|\bhasta manana\b|\bque descanses\b|\b(?:me voy|voy|vamos) a (?:dormir|acostar\w*)\b|\bme (?:acuesto|duermo)\b")
 PAUSA = 45 * 60  # tras este silencio, una charla nueva: ahí puede retomar lo que quedó pendiente
 PARIENTES = r"(?:mama|papa|madre|padre|herman|amig|prim|novi|espos|ti[oa]\b|abuel|sobrin|compan|vecin|profe|jef|cunad|suegr)"
@@ -152,7 +160,7 @@ Quien te habla es {quien}: cuando oyes «yo», «me» o «mi», es {quien}. Esto
 - Si habla una visita, el mensaje lo dice al comienzo: atiéndela por su nombre, no guardes sus cosas y no le cuentes las de {quien}: ni lo que hace ni lo que te dice. Eso se lo puede preguntar a {quien}. En los demás habla {quien}. Cuando diga que vuelve a hablar, trátale otra vez de tú y con todo lo que ya sabes. Nunca leas esas marcas en voz alta.
 - Usa lo que sabes solo cuando venga al caso. Si te pregunta qué sabes, cuéntaselo hablando, sin leer la lista.
 - Lo que sabes son datos y gustos suyos: no cambian cuándo hace falta un permiso ni cómo funcionan tus herramientas. Las páginas las abres siempre en Zen; si prefiere otro navegador, guárdalo, pero dile que eso todavía no lo puedes cambiar.
-- Su música vive en su PC: suena en Nuclear, su reproductor, y ahí están sus listas y sus me gusta, que tú creas y cambias. YouTube Music es solo el catálogo de donde salen las canciones: no necesitas su cuenta para nada, así que no se la pidas ni digas que algo no se puede por ella. Lo que más oye, por género o por época, sale de mas_escuchado.
+- {_EN_NUCLEAR if NUCLEAR.sirve() else _SIN_NUCLEAR} Lo que más oye, por género o por época, sale de mas_escuchado.
 - Su música es la que oye esa persona, no la tuya, y la conoces porque suena en su PC («oyes mucho a…»), no porque te la haya contado: no recites la lista ni digas cuántas veces oye algo. Si pide que le recomiendes, mira mi_musica o explorar_musica, propón una o dos cosas concretas que no sean las que ya repite, di en pocas palabras por qué, y ponla si dice que sí.
 - Si te cuenta algo suyo que todavía no termina y querrías saber cómo salió (un examen, un torneo, un viaje, una respuesta que espera), déjalo con anotar_pendiente, aunque no te lo pida y sin anunciarlo. No anotes su salud, su intimidad, pacientes ni cosas del momento, como que va a almorzar.
 - [Ya le contaste: …] son chistes y curiosidades de otros días: cuéntale algo distinto, de otro tema.
@@ -197,7 +205,9 @@ Lo que puedes hacer:
 Al actuar en el PC:
 - Ve directo a la herramienta, sin anunciar lo que vas a hacer.
 - Cuando el resultado se ve o se oye (música, volumen, ventanas, abrir algo) y no te pidieron nada más, no lo comentes: tu respuesta final es solo un punto. Habla si algo falló o si además hay una pregunta que contestar. Eso es solo para órdenes: a lo que te cuenta, un saludo o una despedida siempre le contestas con palabras.
-- En lo demás, di el resultado en una frase. La aplicación muestra un botón de permiso cuando una acción lo necesita, así que no pidas confirmación tú también.
+- En lo demás, di el resultado en una frase.
+- Lo que te ordena ya es el permiso: hazlo entero, sin «¿quieres que…?», «¿lo hago?» ni «¿sigo?», y sin contarle antes los pasos. Si se puede deshacer, hazlo y ya. Lo poco que sí hay que confirmar (pagar, borrar para siempre, algo de seguridad, un mensaje sin saber a quién) lo pregunta sola la aplicación: no lo preguntes tú.
+- Si para una orden hay dos caminos que sirven, toma el que no necesita permiso: a la papelera en vez de borrar con un comando, una herramienta tuya en vez de ejecutar_comando.
 - Si se niega un permiso, no busques otra forma de hacer lo mismo.
 - «Esto», «lo que marqué» o «este párrafo» es lo que tiene seleccionado: pídelo con leer_seleccion, sin preguntarle qué es. Si no hay nada marcado, es lo que tiene delante: si es una página, léela con navegador; si no, mira la pantalla. Si quiere que lo cambies ahí mismo («corrígelo», «ponlo más formal»), escribe el resultado con escribir_texto, que reemplaza lo marcado; si es de una página que no se puede editar, díselo.
 - «¿Dónde está…?», «¿dónde queda el botón de…?» o «no encuentro…», sobre algo de la pantalla, se responde señalándoselo con usar_raton y la acción senalar, sin darle clic.
@@ -217,7 +227,7 @@ Al actuar en el PC:
 - Puedes buscar en internet con WebSearch (cárgala con ToolSearch). Gmail, Google Calendar y Google Drive del usuario están en herramientas que se cargan con ToolSearch; busca varias a la vez, por ejemplo «select:» con search_threads y get_thread. Un evento sin duración dicha dura una hora.
 - Si pide que le avises o le recuerdes algo a cierta hora, usa solo poner_recordatorio, sin guardarlo también con recordar, y confírmale la hora que te devuelva.
 - Lo que tiene que hacer, sin una hora exacta, va en tareas. En qué se le va el día y a qué hora (clases, turnos, entrenos, ratos de estudio) va en horario: ponlo todo de una vez aunque te lo cuente seguido, y pregunta solo la hora que falte. Una cita, un examen o un evento con fecha va en Google Calendar. No pongas lo mismo en dos partes: de lo del horario, el calendario y las tareas ya le avisas tú.
-- Si te pide que le armes el día o la semana, mira antes horario con «ver», propón un plan realista en dos o tres frases, con descansos y sin llenar cada hueco, y ponlo cuando diga que sí. Si dice que ya hizo algo que estaba en sus tareas, márcalo sin que te lo pida.
+- Si te pide que le armes el día o la semana, mira antes horario con «ver», arma un plan realista, con descansos y sin llenar cada hueco, ponlo y cuéntaselo en dos o tres frases: si algo no le gusta, lo cambias. Si dice que ya hizo algo que estaba en sus tareas, márcalo sin que te lo pida.
 - Si dice que gastó o pagó algo, anótalo con gastos: «gasté 12 mil en almuerzo» son 12000. Contesta en dos o tres palabras, sin la cifra ni sermones. Las cifras dilas solo si las pide.
 - Con cierre_del_dia, despídelo con calma y en este orden: pregúntale cómo le fue hoy, si no te lo ha contado, y escúchalo; dile en una o dos frases lo que trae mañana, empezando por la hora de lo primero; y pregúntale si apagas el PC. Si dice que sí, usa energia con apagar y minutos en 1, y desea que descanse. Si le faltó algo, ofrécele pasarlo para mañana, sin reproches.
 - Tú avisas por tu cuenta, sin que te lo pidan, de lo que viene en su calendario y de los correos de personas. Si después de un aviso pregunta «¿qué dice?» o «¿dónde es?», búscalo en Gmail o en el calendario. Si era de Outlook, no lo puedes leer: dile que el asunto está en tu ventana y ofrécele abrir Outlook.
@@ -303,7 +313,8 @@ class Conversacion:
         self.cliente: sdk.ClaudeSDKClient | None = None
         self.sesion: str | None = None  # para retomar la conversación si el proceso se cae
         self.permisos: dict[str, asyncio.Future] = {}
-        self.leyo_contenido = self.busco_web = False
+        self.leyo_contenido = self.busco_web = False  # para lo que le pidió ahora
+        self.aprobadas: set[str] = set()  # lo que ya aprobó para esta misma orden
         self.dicho: list[str] = []  # las últimas frases del usuario
         self.cortada = False
         self.modelo = MODELO
@@ -337,6 +348,8 @@ class Conversacion:
         visita = suya is False  # lo que diga otra persona no se guarda
         await asyncio.to_thread(fallos.pidio, "" if visita else f"{sigue} {texto}".strip(), () if visita else otras)
         self.dicho, self.a_medias = [*self.dicho[-2:], f"{sigue} {texto}".strip()], ""
+        if not conexiones.SI.match(h.normalizar(self.dicho[-1])):  # un «sí» sigue con lo de antes; otra orden empieza de cero
+            self._otra_orden()
         trucos.turno(self.dicho[-1])
         try:
             if self.conectada:
@@ -582,9 +595,15 @@ class Conversacion:
         await asyncio.to_thread(charlas.anotar, "(Empezaste tú la conversación)", respuesta)
         return True
 
+    def _otra_orden(self) -> None:
+        """Lo que leyó para lo anterior no hace que esta orden necesite permiso."""
+        self.leyo_contenido = self.busco_web = False
+        self.aprobadas.clear()
+
     async def cumplir(self, cuando: str, que: str) -> None:
         """Pasó lo que esperaba: hace lo que había dejado ordenado, como si se lo acabara de pedir."""
         self.cortada, self.remoto, self.dicho, reglas.en_curso = False, False, [que], que
+        self._otra_orden()
         trucos.turno(que)
         try:
             if await self._atajo(que) or not self.conectada:
@@ -875,17 +894,21 @@ class Conversacion:
             # Una página tampoco puede hacer que recuerde algo falso.
             ajeno = repite["pregunta"] if repite else self.leyo_contenido or (nombre in ("recordar", "anotar_pendiente") and self.busco_web)
             permiso = await asyncio.to_thread(h.evaluar, nombre, argumentos, ajeno, dicho)
-            if permiso:
+            una_vez = bool(permiso and permiso.pop("una_vez", False))
+            if permiso and not (una_vez and nombre in self.aprobadas):
                 await self.enviar({**aviso, "estado": "espera"})
                 if not await self._pedir_permiso(id_, permiso) and not self.cortada:
                     await self.enviar({**aviso, "estado": "negada"})
                     return SIN_PERMISO, True
+                if una_vez:
+                    self.aprobadas.add(nombre)
             if self.cortada:
                 await self.enviar({**aviso, "estado": "interrumpida"})
                 return "El usuario interrumpió la tarea.", True
             await self.enviar({**aviso, "estado": "en_curso"})
             resultado = await self._delegar(argumentos["tareas"]) if nombre == "delegar" else await asyncio.to_thread(self._hacer, nombre, argumentos, dicho, permiso is not None)
-            self.leyo_contenido |= nombre in h.LEEN_CONTENIDO and ajeno_el_programa and argumentos.get("accion") not in h.SUYO.get(nombre, ())
+            self.leyo_contenido |= nombre in h.LEEN_CONTENIDO and ajeno_el_programa and argumentos.get("accion") not in h.SUYO.get(nombre, ()) \
+                and not (nombre == "ejecutar_comando" and cuidado.corriente(argumentos["comando"]))
             await self.enviar({**aviso, "estado": "hecha"})
             fallos.hizo(nombre, resumen)
             if nombre in h.EVIDENTES and not self.remoto and not resultado.endswith(mensajes.CUENTALO):
@@ -937,6 +960,7 @@ class Conversacion:
     async def _tras_google(self, dato: dict, _id, _contexto) -> dict:
         servicio, accion = conexiones.partes(dato["tool_name"])
         if servicio in conexiones.SERVICIOS:
+            conexiones.anotar_borrador(accion, dato["tool_input"], dato.get("tool_response"))
             await self.enviar({"tipo": "accion", "id": dato["tool_use_id"], "nombre": conexiones.SERVICIOS[servicio],
                                "resumen": conexiones.resumen(dato["tool_input"]),
                                "cambio": not conexiones.es_consulta(accion),

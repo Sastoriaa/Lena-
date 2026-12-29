@@ -168,11 +168,12 @@ function actualizar() {
   $("salir-telegram").hidden = !t.conectado;
   $("a-dictar-campo").hidden = $("a-dictar-nota").hidden = !s.puede_dictar;
   const d = s.tocadiscos;
-  $("a-disco-nota").textContent = !d.puede ? "Para poner música falta instalar Zen."
+  $("a-disco-nota").textContent = !d.hace_falta && !d.entrando ? "La música suena en Nuclear, por detrás y sin anuncios. Tus listas y tus me gusta están en este PC: no hace falta ninguna cuenta."
+    : !d.puede ? "Para poner música falta instalar Zen."
     : d.entrando ? "Entra a tu cuenta en la ventana de Zen que se abrió. Cuando termines se cierra sola."
     : d.cuenta ? "La música suena por detrás, con tu cuenta, sin abrir ventanas ni pestañas. También puede dar me gusta, armar tus listas y ver qué has oído."
     : "La música suena por detrás, sin abrir ventanas ni pestañas. Entra a tu cuenta una vez para que use tu Premium: sin ella salen anuncios, y no puede poner ni armar tus listas ni dar me gusta. La contraseña la escribes en la página de Google; Lena no la ve.";
-  $("entrar-disco").hidden = !d.puede || d.cuenta || d.entrando;
+  $("entrar-disco").hidden = !d.hace_falta || !d.puede || d.cuenta || d.entrando;
   $("salir-disco").hidden = !d.cuenta;
   $("a-se-arregla").checked = s.ajustes.se_arregla;
   $("a-tu-voz").hidden = !s.puede_conocerla;

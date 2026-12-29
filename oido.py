@@ -200,6 +200,18 @@ def el_de_verdad(sd) -> int | None:
     return next((i for i, x in enumerate(sd.query_devices()) if x["max_input_channels"] and x["name"] and d["microfono"].startswith(x["name"])), None)
 
 
+_SI = r"(?:si+|dale|ok|okey|okay|vale|claro|listo|hazlo|hagale|adelante|de una|permite|permitelo|permitido|confirmo|por favor|porfa|que si)"
+_NO = r"(?:no+|nada|cancela|cancelalo|dejalo|deja|mejor|espera|todavia|asi|lo|hagas|gracias)"
+
+
+def si_o_no(texto: str) -> bool | None:
+    """Lo que contestó a «¿lo hago?». None si dijo otra cosa."""
+    t = " ".join(re.findall(r"\w+", normalizar(texto)))
+    if re.fullmatch(rf"{_SI}(?: {_SI})*", t):
+        return True
+    return False if re.fullmatch(rf"(?:no+|nada|cancela|cancelalo|dejalo|mejor no)(?: {_NO})*", t) else None
+
+
 class Atencion:
     """Decide qué frases son para el asistente."""
 
@@ -216,6 +228,7 @@ class Atencion:
         self.llamada: float | None = None  # a qué volumen dijeron su nombre
         self.jugando = False
         self.contando = lambda: False
+        self.pregunto = lambda: False  # le está pidiendo permiso para algo
         self.motivo = ""          # por qué no le hizo caso a lo último
 
     def atender(self) -> None:
@@ -251,8 +264,11 @@ class Atencion:
         if orden is None:
             # Un «sí» o un «pausa» no alcanza para reconocer la voz, pero si suena tan cerca como quien la llamó, es la misma persona.
             cerca = suya is None and None not in (volumen, self.llamada) and volumen >= self.llamada - 6
+            contesta = self.pregunto() and (suya or cerca) and si_o_no(texto) is not None
             clara = (suya or cerca) and atajos.buscar(texto) is not None or cerca and set(re.findall(r"\w+", normalizar(texto))) <= CALLAR
             limite = self.hasta_suya if suya or cerca and clara else self.hasta
+            if contesta:
+                return "orden", texto.strip()
             if ocupada and not (clara and _solo(texto) not in _solo(dijo)):
                 self.motivo = "estaba ocupada"
             elif not encima and not ocupada and inicio > limite:

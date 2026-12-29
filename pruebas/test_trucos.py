@@ -248,7 +248,7 @@ class Repetir(unittest.IsolatedAsyncioTestCase):
 
     async def test_los_permisos_siguen_siendo_los_mismos(self):
         self.preparar(permitir=False)
-        await self.hacer_y_guardar(("ejecutar_comando", {"comando": "x", "motivo": "y"}), ("ajustar_volumen", {"porcentaje": 20}))
+        await self.hacer_y_guardar(("ejecutar_comando", {"comando": "Remove-Item x", "motivo": "y"}), ("ajustar_volumen", {"porcentaje": 20}))
         with mock.patch.object(h, "ejecutar") as ejecutar:
             await self.charla.responder("revisar mis notas")
         ejecutar.assert_not_called()
