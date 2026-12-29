@@ -200,6 +200,26 @@ _PENSAR = re.compile(r"\b(?:por ?que|como (?:puedo|hago|funciona)|explica\w*|ana
                      r"vgc|champions|pokemon|showdown|protect|combate|dosis|tratamiento|diagnostic\w*|sintomas?|medicamentos?)\b")
 
 
+_ORDEN = re.compile(r"(?:(?:por favor|oye|bueno|ahora|listo|ya|eh|y|entonces|lena) )*(?:me |te |se )?(?:paus\w+|para\w{0,2}|deten\w*|quita\w{0,4}|sigue|continua|reanuda\w*|"
+                    r"siguiente|anterior|salta\w*|pasa\w{0,4}|sub[ei]\w{0,5}|baj[ae]\w{0,4}|silencia\w*|abre\w{0,4}|cierra\w{0,4}|minimiza\w*|maximiza\w*|muestra\w{0,4}|esconde\w*|apaga\w{0,4}|prende\w{0,4}|"
+                    r"enciende\w*|bloquea|callate|que (?:hora|dia|cancion|suena))\b")
+_TAREA = re.compile(r"\b(?:playlist\w*|listas?|puedes|podrias?|quiero|quisiera|necesito|hag\w+|haz\w*|crea\w*|crees|arma\w*|busca\w*|encuentra\w*|manda\w*|envia\w*|avis\w+|recuerd\w+|lo (?:de|que)|es[eao]s?|"
+                    r"no|pero|dij[eo]|pedi|dices|otra vez|mal|falt\w+|despues|luego|archivos?|correos?|documentos?|que|cual\w*|cuant\w+|cuando|donde|quien\w*|como|sabes|tienes|eres|crees)\b")
+
+
 def hay_que_pensar(texto: str) -> bool:
-    """Decide si el pedido merece el modelo grande o basta con el pequeño."""
+    """Si por el tema necesita el modelo grande, aunque suene a orden corta."""
     return len(texto) > 180 or _PENSAR.search(normalizar(texto)) is not None
+
+
+def sencillo(texto: str) -> bool:
+    """Una orden de un paso que no sea poner música: si una canción llegó hasta Claude es porque no se entendió bien cuál. Para eso el modelo pequeño contesta antes y gasta menos; con lo demás se enreda."""
+    t = " ".join(re.findall(r"\w+", normalizar(texto)))
+    atajo, orden = buscar(texto), _ORDEN.match(t)
+    return not hay_que_pensar(texto) and len(t.split()) <= 12 and (atajo is not None and atajo[0] != "poner_musica" or orden is not None and not re.search(r"\b(?:playlist|listas?|y (?:luego|despues)|lo (?:de|que)|me refiero|digo|no)\b", t))
+
+
+def de_pasada(texto: str) -> bool:
+    """Un comentario o un saludo cortos, que no piden ni preguntan nada."""
+    t = " ".join(re.findall(r"\w+", normalizar(texto)))
+    return not hay_que_pensar(texto) and len(t.split()) <= 12 and "?" not in texto and _TAREA.search(t) is None

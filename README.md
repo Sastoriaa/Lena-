@@ -28,6 +28,7 @@
 | Dile | Qué pasa |
 |---|---|
 | «Pon algo para concentrarme» | Suena en un reproductor escondido, y ella se mueve al ritmo |
+| «Hazme una lista con lo que más oigo de cada género» | Lee tu historial de Google Takeout y la deja en tu reproductor, sin cuentas |
 | «Pásale este PDF a Juan» | Lo envía por WhatsApp, y antes comprueba que sea ese chat y ese archivo |
 | «Busca las guías más nuevas de sepsis y hazme un resumen en Word» | Trabaja aparte mientras te sigue atendiendo, y avisa al terminar |
 | «Cuando salga del juego, recuérdame estudiar» | Se queda pendiente y lo hace sola |

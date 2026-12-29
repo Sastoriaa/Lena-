@@ -2482,7 +2482,7 @@ class Catalogo(unittest.TestCase):
 
     def test_su_mezcla_pide_entrar_a_su_cuenta(self):
         catalogo._con_cuenta.side_effect = h.Rechazada(catalogo.SIN_CUENTA)
-        with self.assertRaisesRegex(h.Rechazada, "Entrar a YouTube Music"):
+        with self.assertRaisesRegex(h.Rechazada, "no hace falta"):
             h.poner_musica("", "mi_mezcla")
         self.mia.get_watch_playlist.assert_not_called()
 
@@ -2499,20 +2499,16 @@ class Catalogo(unittest.TestCase):
 
     def test_cambia_su_biblioteca(self):
         self.y.search.return_value = [self.TEMA]
-        self.mia.get_library_playlists.return_value = [{"title": "Estudio 📚", "playlistId": "PL1"}]
-        self.mia.add_playlist_items.return_value = {"status": "STATUS_SUCCEEDED"}
-        self.mia.create_playlist.return_value = "PL2"
-        self.assertIn("Estudio", h.guardar_musica("agregar_a_lista", ["luna"], "estudio"))
-        self.mia.add_playlist_items.assert_called_once_with("PL1", ["v1"])
-        with self.assertRaisesRegex(h.Rechazada, "Ya tiene"):
-            h.guardar_musica("crear_lista", ["luna"], "estudio")
+        self.addCleanup(catalogo.LISTAS.unlink, missing_ok=True)
         h.guardar_musica("crear_lista", ["luna"], "Fiesta")
-        self.mia.create_playlist.assert_called_once_with("Fiesta", "", "PRIVATE", ["v1"])
+        with self.assertRaisesRegex(h.Rechazada, "Ya tiene"):
+            h.guardar_musica("crear_lista", ["luna"], "fiesta")
         lector = mock.Mock(leer=lambda: {"titulo": "Luna", "artista": "Feid", "cuadrada": True, "duracion": 1})
         with mock.patch.object(sonando, "Lector", return_value=lector):
             self.assertIn("Luna, de Feid", h.guardar_musica("me_gusta", [], ""))  # la que suena
         self.y.search.assert_called_with("Luna Feid", filter="songs", limit=10)
-        self.assertEqual(self.mia.rate_song.call_args.args[1], "LIKE")
+        self.assertEqual(catalogo.copiada("", "LM")["temas"][0][1], "Luna")
+        self.assertEqual(self.mia.mock_calls, [])  # todo queda en su PC
 
     def test_los_errores_no_cuentan_la_sesion(self):
         from ytmusicapi.exceptions import YTMusicServerError
@@ -2520,7 +2516,7 @@ class Catalogo(unittest.TestCase):
         for error, dice in ((YTMusicServerError("Server returned HTTP 401: Unauthorized.\ncookie=SECRETO"), "no lo permitió"),
                             (KeyError("SECRETO"), "no entiendo")):
             self.mia.get_history.side_effect = error
-            with self.assertLogs(level="WARNING") as registro, self.assertRaisesRegex(h.Rechazada, dice) as e:
+            with mock.patch.object(catalogo, "conectada", return_value=True), self.assertLogs(level="WARNING") as registro, self.assertRaisesRegex(h.Rechazada, dice) as e:
                 h.mi_musica("historial")
             self.assertNotIn("SECRETO", f"{registro.output}{e.exception}")
 
@@ -2546,8 +2542,7 @@ class CuentaDeMusica(unittest.TestCase):
         vieja = catalogo.DATOS / "musica.clave"
         vieja.write_bytes(b"x")
         with mock.patch.object(h.TOCADISCOS, "con_cuenta", return_value=False), mock.patch.object(h.TOCADISCOS, "pedir") as pedir:
-            with self.assertRaisesRegex(h.Rechazada, "Entrar a YouTube Music"):
-                h.mi_musica("me_gusta")
+            self.assertIn("mas_escuchado", h.mi_musica("me_gusta"))  # ni se la pide
             catalogo.al_dia()
             pedir.assert_not_called()
         self.assertFalse(vieja.exists())  # los encabezados de antes, que vencían

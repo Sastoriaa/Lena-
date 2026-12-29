@@ -18,12 +18,14 @@ from comun import DATOS, Rechazada, escribir_json, leer_json, normalizar
 ARCHIVO = DATOS / "reglas.json"
 MAXIMO = 30
 EVENTOS = {"abrir_programa": "abras {}", "cerrar_programa": "cierres {}", "empezar_juego": "empieces a jugar", "terminar_juego": "salgas del juego",
-           "termina_descarga": "termine la descarga", "volver": "vuelvas al PC", "irse": "te vayas del PC", "hora": "sea la hora"}
+           "termina_descarga": "termine la descarga", "volver": "vuelvas al PC", "irse": "te vayas del PC", "llega_correo": "llegue el correo de {}", "hora": "sea la hora"}
 SE_FUE, VOLVIO = 5 * 60, 10  # segundos sin tocar el PC para darlo por ido, y para darlo por vuelto
 ENTRE_VECES = 60             # segundos: la misma no se repite antes, por si un programa abre y cierra ventanas
 TARDE = timedelta(minutes=30)
 EXES = {"word": "winword", "powerpoint": "powerpnt", "bloc de notas": "notepad", "block de notas": "notepad", "explorador": "explorer", "explorador de archivos": "explorer",
         "visual studio code": "code", "vs code": "code", "calculadora": "calculatorapp", "edge": "msedge", "navegador": "zen"}
+correos = lambda: []      # los que tiene sin leer, según la última revisión; lo pone el servidor
+con_google = lambda: True
 en_curso = ""  # la que se está cumpliendo: lo que dice ya lo ordenó él
 _candado = threading.RLock()
 
@@ -40,7 +42,7 @@ def cuando(r: dict) -> str:
     if r["evento"] == "hora":
         t, ahora = datetime.fromisoformat(r["proxima"]), datetime.now()
         return f"{avisos._cada(r['repetir'])}, a las {t:%H:%M}" if r["repetir"] else idiomas.cuando(t, ahora)
-    return ("cada vez que " if r["siempre"] else "cuando ") + EVENTOS[r["evento"]].format(r["cual"] or "ese programa")
+    return ("cada vez que " if r["siempre"] else "cuando ") + EVENTOS[r["evento"]].format(r["cual"].split("/")[0].strip() or "ese programa")
 
 
 def frase(r: dict) -> str:
@@ -57,7 +59,14 @@ def regla(accion: str, evento: str, cual: str, tipo: str, que: str, siempre: boo
         raise Rechazada("Falta qué tiene que pasar, o qué hay que hacer.")
     if evento in ("abrir_programa", "cerrar_programa") and not cual:
         raise Rechazada("Falta de qué programa.")
+    if evento == "llega_correo" and not cual:
+        raise Rechazada("Falta de quién o de qué es el correo.")
+    if evento == "llega_correo" and not con_google():
+        raise Rechazada("No tienes acceso a su Gmail ahora mismo, así que no te enterarías.")
     nueva = {"evento": evento, "cual": cual, "tipo": tipo, "que": que, "siempre": bool(siempre), "repetir": [], "proxima": ""}
+    ya = [m for m in correos() if es_correo(cual, m)] if evento == "llega_correo" else []
+    if evento == "llega_correo":
+        nueva["vistos"] = [str(m.get("id")) for m in ya]
     if evento == "hora":
         t = avisos._momento(cual, ahora)
         nueva["repetir"] = [r for r in avisos.REPETIR if r in {normalizar(x) for x in repetir}]
@@ -80,7 +89,9 @@ def regla(accion: str, evento: str, cual: str, tipo: str, que: str, siempre: boo
             _guardar([r for r in leer() if r != nueva])
         return "Quité esa orden."
     vuelta.anotar("dejar esa orden para después", volver)
-    return f"Quedó: {frase(nueva)}. Confírmaselo en pocas palabras."
+    aviso = " Se revisa cada quince minutos mientras usa el PC." if evento == "llega_correo" else ""
+    aviso += f" Ojo: ya tiene sin leer uno que coincide, de {avisos._remitente(ya[0])[1]}; díselo." if ya else ""
+    return f"Quedó: {frase(nueva)}. Confírmaselo en pocas palabras.{aviso}"
 
 
 def _quitar(que: str) -> str:
@@ -106,6 +117,14 @@ def _quitar(que: str) -> str:
 
 
 # ---------- Vigilar ----------
+
+def es_correo(cual: str, m: dict) -> bool:
+    """`cual` trae una o varias formas de nombrarlo, separadas por /. Basta una, con todas sus palabras."""
+    todo = normalizar(" ".join((*avisos._remitente(m), str(m.get("subject") or ""), str(m.get("snippet") or "")[:300])))
+    formas = [re.findall(r"\w{3,}", normalizar(f)) for f in cual.split("/")]
+    esta = lambda p: re.search(rf"\b{p}\b", todo) if len(p) < 5 else p in todo  # «edu» no es «educación»; «takeout» sí es «googletakeout»
+    return any(f and all(map(esta, f)) for f in formas)
+
 
 def es_programa(cual: str, titulo: str, exe: str) -> bool:
     """«Word» es winword.exe, y no una página que hable de Word. De un sitio sí vale el título: «cuando abra Showdown»."""
@@ -158,7 +177,12 @@ class Vigia:
         cambios = {c: self._cambio(normalizar(c), any(es_programa(c, t, p) for _, t, p in abiertas))
                    for c in {r["cual"] for r in reglas if r["evento"] in ("abrir_programa", "cerrar_programa")}}
 
+        def llegaron(r: dict) -> list[str]:
+            return [str(m.get("id")) for m in correos() if str(m.get("id")) not in r.get("vistos", ()) and es_correo(r["cual"], m)]
+
         def toca(r: dict) -> bool:
+            if r["evento"] == "llega_correo":
+                return bool(llegaron(r))
             if r["evento"] == "hora":
                 return datetime.fromisoformat(r["proxima"]) <= ahora
             if r["evento"] in ("abrir_programa", "cerrar_programa"):
@@ -176,9 +200,15 @@ class Vigia:
                         if r["evento"] == "hora":
                             t = avisos._siguiente(datetime.fromisoformat(r["proxima"]), r["repetir"], ahora, r["dia"])
                             r = r | {"proxima": t.isoformat(timespec="seconds")}
+                        if r["evento"] == "llega_correo":
+                            r = r | {"vistos": [*r.get("vistos", []), *llegaron(r)][-60:]}
                     quedan.append(r)
                 _guardar(quedan)
         return [r | {"tarde": r["evento"] == "hora" and ahora - datetime.fromisoformat(r["proxima"]) > TARDE} for r in salen]
+
+
+def por_correo() -> bool:
+    return any(r["evento"] == "llega_correo" for r in leer())
 
 
 def por_descarga() -> bool:

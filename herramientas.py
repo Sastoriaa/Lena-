@@ -43,6 +43,7 @@ import memoria
 import medicina
 import mensajes
 import mesas
+import oidas
 import modos
 import juegos
 import pronuncia
@@ -640,6 +641,10 @@ def guardar_musica(accion: str, canciones: list[str], lista: str) -> str:
     return catalogo.guardar(accion, canciones, lista)
 
 
+def mas_escuchado(accion: str, archivo: str, desde: str, hasta: str, cuantas: int, artista: str, lista: str, grupos: list[dict], cada: str) -> str:
+    return oidas.mas_escuchado(accion, ruta_permitida(archivo) if archivo.strip() else None, desde.strip(), hasta.strip(), cuantas, artista, lista, grupos, cada)
+
+
 VOLUMEN = ("silenciar", "bajar_volumen", "subir_volumen")
 _AL_REVES = {"pausar": "reanudar", "reanudar": "pausar", "siguiente": "anterior", "anterior": "siguiente", "pausar_video": "seguir_video",
              "seguir_video": "pausar_video"}
@@ -807,7 +812,7 @@ def evaluar(nombre: str, a: dict, leyo_contenido: bool, dicho: list[str] = ()) -
         if not ordeno_enviar(dicho):
             return {"titulo": "Escribir y enviar", "motivo": "En la ventana que tienes delante", "detalle": a["texto"]}
     if nombre == "guardar_musica" and leyo_contenido and not re.search(r"gusta|like|favorit|\blistas?\b|playlist", normalizar(" ".join(dicho))):
-        return {"titulo": "Cambiar algo en tu YouTube Music", "motivo": a["accion"].replace("_", " "),
+        return {"titulo": "Cambiar tus listas de música", "motivo": a["accion"].replace("_", " "),
                 "detalle": "\n".join(filter(None, (a["lista"], *a["canciones"]))) or "La canción que suena"}
     if nombre == "mi_musica" and a["que"] == "olvidar_gustos" and not re.search(r"olvid|borr", normalizar(" ".join(dicho))):
         return {"titulo": "Olvidar tus gustos de música", "motivo": "No se puede deshacer.", "detalle": "Todo lo que ha aprendido de lo que oyes"}
@@ -904,7 +909,7 @@ EVIDENTES = {"arreglarse", "abrir_apunte", "poner_musica", "controlar_sonido", "
              "enviar_whatsapp", "usar_raton", "atajo_teclado", "pegar_archivos", "deshacer", "activar_modo", "mesa", "cola_de_musica"}
 # Lo que ya no se puede devolver también se anota: si no, «deshaz eso» desharía lo anterior.
 SIN_VUELTA = {"enviar_whatsapp": "enviar ese WhatsApp", "escribir_texto": "escribir ese texto", "pegar_archivos": "pegar esos archivos",
-              "ejecutar_comando": "ejecutar ese comando", "poner_musica": "poner esa música", "guardar_musica": "cambiar tu YouTube Music",
+              "ejecutar_comando": "ejecutar ese comando", "poner_musica": "poner esa música", "guardar_musica": "cambiar tus listas", "mas_escuchado": "revisar lo que más escuchas",
               "agregar_apunte": "agregar ese apunte", "quitar_apunte": "quitar ese apunte", "guardar_contacto": "guardar ese contacto",
               "olvidar_charlas": "borrar esas charlas", "historia": "cambiar el cuaderno de tu historia", "lectura": "anotar eso del libro", "guardar_modo": "guardar ese modo", "quitar_modo": "quitar ese modo"}
 LEEN_CONTENIDO = {"buscar_archivos", "archivos_seleccionados", "listar_carpeta", "leer_archivo", "ejecutar_comando",
@@ -991,26 +996,39 @@ DEFINICIONES = [
     _def(agregar_apunte, "Agrega un documento del PC a los apuntes de estudio, o actualiza el que tenga el mismo nombre.", ruta=_RUTA),
     _def(quitar_apunte, "Quita un documento de los apuntes, cuando lo pida.", documento="Nombre del apunte"),
     _def(poner_musica,
-         "Busca en YouTube Music y lo reproduce. Es la forma de poner música: no hace falta buscar antes en internet ni abrir la "
-         "página aparte. Una canción sigue sola con otras parecidas. Si pide algo a tu gusto («pon algo tranquilo», «sorpréndeme»), "
+         "Pone música en su reproductor, Nuclear. Es la forma de poner música: no hace falta buscar antes en internet ni abrir "
+         "nada aparte. Una canción sigue sola con otras parecidas. Si pide algo a tu gusto («pon algo tranquilo», «sorpréndeme»), "
          "escoge tú algo concreto según lo que le gusta.",
          busqueda="Canción y artista, el álbum y su artista, el artista, el nombre de la lista, o el ambiente o género en una o dos "
                   "palabras. Vacío para mi_mezcla y mis_me_gusta",
          tipo={"type": "string", "enum": catalogo.TIPOS, "description": "ambiente: calma, concentración, ejercicio, fiesta, vallenato… "
-               "lista: una suya por su nombre, o una pública. mi_mezcla: la que YouTube le arma con sus gustos, para «pon música»"}),
-    _def(explorar_musica, "Consulta YouTube Music sin poner nada: un artista (populares, álbumes y sencillos con su año, parecidos), canciones "
+               "lista: una suya por su nombre, o una pública. mi_mezcla: de lo que más oye, para «pon música»"}),
+    _def(explorar_musica, "Consulta el catálogo de música sin poner nada: un artista (populares, álbumes y sencillos con su año, parecidos), canciones "
          "parecidas a una, los éxitos de Colombia, o qué ha salido este año. Sirve para recomendar con nombres que existen.",
          que={"type": "string", "enum": ["artista", "parecidas", "exitos", "novedades"]},
          sobre="Artista o canción. Vacío para exitos, y en novedades para mirar a sus artistas favoritos"),
-    _def(mi_musica, "Lo que sabes de su música: qué suena ahora mismo, sus gustos aprendidos de lo que oye, y de su cuenta de YouTube Music "
-         "sus me gusta, sus listas y su historial. olvidar_gustos borra lo aprendido, solo si lo pide.",
-         que={"type": "string", "enum": ["sonando", "gustos", "me_gusta", "listas", "historial", "olvidar_gustos"]}),
+    _def(mi_musica, "Lo que sabes de su música: qué suena ahora mismo, sus gustos aprendidos de lo que oye, sus me gusta y sus listas. "
+         "Cuántas veces ha oído algo, y en qué época, está en mas_escuchado. olvidar_gustos borra lo aprendido, solo si lo pide.",
+         que={"type": "string", "enum": ["sonando", "gustos", "me_gusta", "listas", "olvidar_gustos"]}),
     _def(reconocer_cancion, "Averigua qué canción suena ahora, en el PC o alrededor, oyéndola unos segundos. Es para «¿qué canción es esta?»."),
-    _def(guardar_musica, "Cambia su cuenta de YouTube Music: da o quita me gusta, agrega canciones a una lista suya o crea una lista privada. "
-         "Solo cuando lo pida.",
-         accion={"type": "string", "enum": ["me_gusta", "no_me_gusta", "quitar_me_gusta", "agregar_a_lista", "crear_lista"]},
-         canciones=_lista("Canción y artista de cada una; vacía para la que suena ahora"),
+    _def(guardar_musica, "Cambia sus listas y sus me gusta en su reproductor: crea una lista con las canciones que le digas, agrega o quita canciones de una, y da o "
+         "quita me gusta. No necesita ninguna cuenta. Solo cuando lo pida. Para una lista con lo que más oye, usa mas_escuchado.",
+         accion={"type": "string", "enum": ["me_gusta", "no_me_gusta", "quitar_me_gusta", "crear_lista", "agregar_a_lista", "quitar_de_lista"]},
+         canciones=_lista("Canción y artista de cada una, hasta 50 por vez; vacía para la que suena ahora"),
          lista="Nombre de la lista; vacío para los me gusta"),
+    _def(mas_escuchado, "Lo que ha oído de verdad y cuántas veces, de su historial completo de Google Takeout, y listas hechas con eso: lo más oído de cada género, de cada "
+         "mes o año, o de siempre. artistas y canciones lo muestran; armar_lista crea la lista entera en su reproductor, de una vez y sin cuentas. Para una lista por géneros: "
+         "pide artistas con cuantas en 200, repártelos tú por género y llama armar_lista con esos grupos, sin preguntarle los géneros. Si el archivo está en Descargas, "
+         "lo encuentra y lo lee sola; importar es para leer uno más nuevo o de otra parte.",
+         accion={"type": "string", "enum": ["artistas", "canciones", "armar_lista", "importar"]},
+         archivo="Solo en importar: el .zip o la carpeta de Takeout; vacío para buscarlo en Descargas",
+         desde="Desde cuándo, como 2025 o 2025-03; vacío para todo", hasta="Hasta cuándo, incluido; vacío para hoy",
+         cuantas={"type": "integer", "description": "En armar_lista, cuántas canciones por grupo o por época; en lo demás, cuántas mostrar. 0 para lo normal"},
+         artista="Para ver solo lo de un artista; si no, vacío", lista="En armar_lista, el nombre: «Lo que más oigo por género»",
+         grupos={"type": "array", "description": "En armar_lista por géneros: cada género con sus artistas, escritos como salen en artistas. Si no, vacío", "items": {
+             "type": "object", "properties": {"nombre": {"type": "string"}, "artistas": {"type": "array", "items": {"type": "string"}}},
+             "required": ["nombre", "artistas"], "additionalProperties": False}},
+         cada={"type": "string", "enum": ["", "mes", "trimestre", "año"], "description": "En armar_lista por épocas: lo más oído de cada una. Si no, vacío"}),
     _def(abrir_aplicacion, "Abre un programa instalado en el PC.", nombre="Nombre del programa"),
     _def(abrir_web, "Abre una dirección en el navegador del usuario. No devuelve su contenido.",
          url="Dirección web completa", mostrar=_VERLO),
@@ -1038,11 +1056,11 @@ DEFINICIONES = [
          accion={"type": "string", "enum": ["empezar", "ver", "cancelar"]},
          que="Al empezar, el encargo completo, para alguien que no oyó la charla: qué quiere, para qué, qué tan largo, y las rutas de sus archivos si los nombró. Sin su nombre ni datos suyos, "
              "porque con eso se busca en internet"),
-    _def(regla, "Deja algo para cuando pase otra cosa: «cuando salga del juego, recuérdame estudiar», «cuando abra Word, pon música para concentrarme», «cuando termine la "
+    _def(regla, "Deja algo para cuando pase otra cosa: «cuando salga del juego, recuérdame estudiar», «avísame cuando llegue el correo del banco», «cuando abra Word, pon música para concentrarme», «cuando termine la "
          "descarga, apaga el PC», «todos los días a las 7 abre mis apuntes». Si solo es recordarle algo a una hora, usa poner_recordatorio; si nombra un modo, guardar_modo.",
          accion={"type": "string", "enum": ["poner", "ver", "quitar"]},
          evento={"type": "string", "enum": [*reglas.EVENTOS, ""], "description": "Qué tiene que pasar. termina_descarga es de su navegador, no de Steam. Vacío para ver o quitar"},
-         cual="El programa o la página, como lo nombró: «Word». En hora, la fecha y hora local: 2026-12-28T07:00. Si no, vacío",
+         cual="El programa o la página, como lo nombró: «Word». En llega_correo, de quién o de qué, con las formas en que puede venir separadas por / : «google takeout / datos de google listos». En hora, la fecha y hora local: 2026-12-28T07:00. Si no, vacío",
          tipo={"type": "string", "enum": ["hacer", "recordar"], "description": "recordar: se lo dices en voz alta. hacer: lo haces tú"},
          que="hacer: la orden con sus palabras, que se entienda sola: «pon música para concentrarme». recordar: como se le diría: «estudia sepsis». Al quitar, cuál",
          siempre={"type": "boolean", "description": "true solo si dijo «cada vez» o «siempre»; si no, es una sola vez"},

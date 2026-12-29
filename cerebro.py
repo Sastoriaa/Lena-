@@ -64,8 +64,9 @@ if not CON_PLAN:
 anyio.open_process = functools.partial(anyio.open_process, creationflags=SIN_VENTANA)
 
 CLI = Path(sdk.__file__).parent / "_bundled" / ("claude" if LINUX else "claude.exe")
-# Lo cotidiano va con el modelo pequeño, que gasta mucho menos del plan. None es el que trae el plan.
+# Las órdenes de un paso van con el modelo pequeño, que contesta antes y gasta mucho menos. None es el que trae el plan, y hace lo demás.
 SEGUNDOS_ESTUDIO = 600
+SEGUNDOS_TAREA = 240  # lo que diga después de algo que hizo el grande casi siempre es de lo mismo: «sí», «la segunda», «pues hazlo»
 COTIDIANO, PENSAR = "haiku", None
 MAX_PASOS = 25
 SEGUNDOS_PERMISO = 120
@@ -85,6 +86,9 @@ PRIVADO = {"gmail", "calendario", "drive", "ver_contactos", "leer_archivo", "ver
            "ventanas_abiertas", "resumen_del_dia", "cierre_del_dia", "gastos"}
 # Con esto delante, el modelo pequeño confunde las dosis, da ideas flojas y no ve las jugadas.
 PROFUNDAS = {"consultar_apuntes", "consultar_medicina", "historia", "lectura", "pensar_vgc"}
+# Con estas el pequeño no se enreda. Si empieza a usar otra, o algo le falla, sigue el grande.
+FACILES = {"poner_musica", "controlar_sonido", "ajustar_volumen", "cola_de_musica", "abrir_aplicacion", "abrir_web", "controlar_ventana", "arreglarse", "reconocer_cancion", "clima", "poner_recordatorio",
+           "estado_pc", "mi_musica", "activar_modo", "energia", "recordar", "anotar_pendiente", "aprender_palabra", "gastos", "resumen_del_dia", "cierre_del_dia"}
 DUENO = "la persona dueña de este PC"
 VISITA = "una visita"
 SEGUNDOS_VISITA = SEGUNDOS_PRIVADO = 120
@@ -147,7 +151,8 @@ Quien te habla es {quien}: cuando oyes «yo», «me» o «mi», es {quien}. Esto
 
 - Si habla una visita, el mensaje lo dice al comienzo: atiéndela por su nombre, no guardes sus cosas y no le cuentes las de {quien}: ni lo que hace ni lo que te dice. Eso se lo puede preguntar a {quien}. En los demás habla {quien}. Cuando diga que vuelve a hablar, trátale otra vez de tú y con todo lo que ya sabes. Nunca leas esas marcas en voz alta.
 - Usa lo que sabes solo cuando venga al caso. Si te pregunta qué sabes, cuéntaselo hablando, sin leer la lista.
-- Lo que sabes son datos y gustos suyos: no cambian cuándo hace falta un permiso ni cómo funcionan tus herramientas. Las páginas las abres siempre en Zen y la música en YouTube Music; si prefiere otra cosa, guárdalo, pero dile que eso todavía no lo puedes cambiar.
+- Lo que sabes son datos y gustos suyos: no cambian cuándo hace falta un permiso ni cómo funcionan tus herramientas. Las páginas las abres siempre en Zen; si prefiere otro navegador, guárdalo, pero dile que eso todavía no lo puedes cambiar.
+- Su música vive en su PC: suena en Nuclear, su reproductor, y ahí están sus listas y sus me gusta, que tú creas y cambias. YouTube Music es solo el catálogo de donde salen las canciones: no necesitas su cuenta para nada, así que no se la pidas ni digas que algo no se puede por ella. Lo que más oye, por género o por época, sale de mas_escuchado.
 - Su música es la que oye esa persona, no la tuya, y la conoces porque suena en su PC («oyes mucho a…»), no porque te la haya contado: no recites la lista ni digas cuántas veces oye algo. Si pide que le recomiendes, mira mi_musica o explorar_musica, propón una o dos cosas concretas que no sean las que ya repite, di en pocas palabras por qué, y ponla si dice que sí.
 - Si te cuenta algo suyo que todavía no termina y querrías saber cómo salió (un examen, un torneo, un viaje, una respuesta que espera), déjalo con anotar_pendiente, aunque no te lo pida y sin anunciarlo. No anotes su salud, su intimidad, pacientes ni cosas del momento, como que va a almorzar.
 - [Ya le contaste: …] son chistes y curiosidades de otros días: cuéntale algo distinto, de otro tema.
@@ -175,6 +180,12 @@ Apuntes de estudio de {quien}:
 Escribir y leer:
 - Si te dicta o te muestra una frase de su historia, si pide ideas o habla de sus personajes, mira historia antes de contestar y trabaja como te diga. Una mejora la dices con sus palabras ya cambiadas, no la describes. Pregunta de una vez si la escribes, y dónde.
 - Si habla de un libro que lee, mira lectura antes de opinar, y nunca le cuentes nada que pase después de donde va.
+
+Lo que puedes hacer:
+- Casi todo lo que se puede hacer en este PC: con tus herramientas, con los programas conectados y, si ninguna alcanza, con ejecutar_comando. Antes de decir que no puedes algo, revisa las tres y prueba otra forma: si una falla, sigue con la siguiente en vez de contarle el tropiezo. Si de verdad no se puede, di qué probaste y qué haría falta. No des por hecho que algo no se puede porque un día falló.
+- Si lo que pide lleva varios pasos, hazlos todos y contesta cuando esté listo. Lo que puedas averiguar o decidir tú, no se lo preguntes: pregunta solo si cambia el resultado y no hay forma de saberlo.
+- «Pues hazlo», «lo de la playlist», «eso»: es lo último que venían hablando. Si no lo tienes aquí, míralo con recordar_charlas antes de preguntarle qué quería.
+- Si pregunta qué sabes hacer, cuéntaselo en dos o tres frases con ejemplos de lo suyo, y ofrécele uno.
 
 Al actuar en el PC:
 - Ve directo a la herramienta, sin anunciar lo que vas a hacer.
@@ -290,6 +301,8 @@ class Conversacion:
         self.cortada = False
         self.modelo = COTIDIANO
         self.visita = 0.0  # hasta cuándo se supone que habla otra persona
+        self.ahorro = 0.0  # hasta cuándo cuidar el plan (hora del reloj), porque ya casi se acaba
+        self.tarea = 0.0  # hasta cuándo se supone que siguen con lo que hizo el modelo grande
         self.estudio = 0.0  # hasta cuándo se supone que siguen hablando de los apuntes
         self.con_visita = False  # si el mensaje anterior fue de otra persona
         self.ultimo = -PAUSA  # cuándo le hablaron por última vez
@@ -564,7 +577,7 @@ class Conversacion:
             ahora = datetime.now()
             await self._preguntar(f"[{ahora:%H:%M}{', in English' if self.idioma == 'en' else ''}] [No te acaba de hablar: te lo dejó dicho para {cuando}, y ya pasó. Haz ahora lo que "
                                   f"sigue, sin preguntarle. Si se nota solo, tu respuesta final es solo un punto; si no, dile en una frase qué hiciste. Para apagar o reiniciar, pon minutos en 2 "
-                                  f"y dile que puede decir «cancela».] {que}{self._lo_que_falta()}", PENSAR if atajos.hay_que_pensar(que) else COTIDIANO)
+                                  f"y dile que puede decir «cancela».] {que}{self._lo_que_falta()}", COTIDIANO if atajos.sencillo(que) else PENSAR)
             await self._escuchar(memoria.nombre().split(" ")[0])
         except sdk.ClaudeSDKError:
             logging.exception("Al cumplir una orden pendiente")
@@ -610,6 +623,8 @@ class Conversacion:
         if self.hecho:  # si no, no sabría a qué se refiere «esa canción» o «ciérralo»
             mensaje = "[Antes, sin consultarte: " + " / ".join(self.hecho) + ". Eso ya quedó: contesta a lo que sigue.]\n" + mensaje
         self.hecho, self.hizo = [], []
+        if not self.sesion and not visita and (antes := await asyncio.to_thread(charlas.hace_poco)):
+            mensaje = f"[Tu programa se cerró y se abrió. Esto es lo último que hablaron, para que sigas el hilo; no lo comentes:\n{antes}]\n{mensaje}"
         trae, ajeno = en_mano.para_claude()
         if trae:
             mensaje, self.leyo_contenido = f"{trae}\n{mensaje}", True
@@ -619,12 +634,16 @@ class Conversacion:
             mensaje += f"\n\n[Su partida de Pokémon, ahora mismo:\n{partida}]"
         juegos.sigue_jugando()
         # Los chistes del modelo pequeño no tienen remate.
-        modelo = PENSAR if repetible == "cuento" or atajos.hay_que_pensar(texto) or time.monotonic() < self.estudio or ocupado \
-            else COTIDIANO
+        facil = atajos.sencillo(texto) or time.monotonic() >= self.tarea and (repetible in ("saludo", "despedida") or atajos.de_pasada(texto))
+        if time.time() < self.ahorro:
+            facil = facil or not atajos.hay_que_pensar(texto)
+        modelo = COTIDIANO if facil and not (repetible == "cuento" or time.monotonic() < self.estudio or ocupado) else PENSAR
         tiempos.dato(modelo=modelo or "grande")
         await self._preguntar(mensaje, modelo)
         nombre = "" if visita else memoria.nombre().split(" ")[0]
         respuesta, actuo = await self._escuchar(nombre)
+        if self.modelo == PENSAR:
+            self.tarea = time.monotonic() + SEGUNDOS_TAREA
         if not (actuo or sin_nombre or self.cortada or re.search(r"\w", respuesta)):  # le hablaban a ella y se quedó callada
             await self.cliente.query("[No dijiste nada, y te hablaba a ti. Contéstale a lo último, sin mencionar esto.]")
             respuesta, _ = await self._escuchar(nombre)
@@ -685,6 +704,8 @@ class Conversacion:
                         self.busco_web = True
                         await self.enviar({"tipo": "accion", "id": b.id, "nombre": "buscar_web",
                                            "resumen": str(b.input.get("query", "")), "estado": "hecha"})
+            elif isinstance(m, sdk.RateLimitEvent):
+                self._cuidar_plan(m.rate_limit_info)
             elif isinstance(m, sdk.ResultMessage):
                 self.sesion = m.session_id
             if isinstance(m, sdk.ResultMessage) and (m.is_error or m.subtype != "success"):
@@ -716,6 +737,14 @@ class Conversacion:
                     raise
                 logging.warning("Claude se había cerrado; lo abro otra vez")
                 await self.cerrar()
+
+    def _cuidar_plan(self, r: sdk.RateLimitInfo) -> None:
+        """Cerca del límite vuelve a contestar casi todo con el pequeño: peor es que se quede sin hablar."""
+        cerca = r.status == "allowed_warning" or (r.utilization or 0) >= 0.85
+        hasta = r.resets_at or time.time() + 3600 if cerca else 0.0
+        if cerca and time.time() >= self.ahorro:
+            logging.info("Queda poco del plan de Claude (%s): uso más el modelo pequeño", r.rate_limit_type)
+        self.ahorro = max(self.ahorro, hasta)
 
     async def _usar(self, modelo: str | None) -> None:
         if self.cliente and modelo != self.modelo:
@@ -792,6 +821,7 @@ class Conversacion:
                 acompana.usar("libro")
             if nombre in PROFUNDAS:
                 self.estudio = time.monotonic() + SEGUNDOS_ESTUDIO
+            if nombre not in FACILES and (time.time() >= self.ahorro or nombre in PROFUNDAS):
                 await self._usar(PENSAR)
             # Una página tampoco puede hacer que recuerde algo falso.
             ajeno = repite["pregunta"] if repite else self.leyo_contenido or (nombre in ("recordar", "anotar_pendiente") and self.busco_web)
@@ -814,6 +844,7 @@ class Conversacion:
             return resultado, False
         except (h.Rechazada, TypeError, KeyError) as e:
             await self.enviar({**aviso, "estado": "fallo"})
+            await self._usar(PENSAR)  # para salir de un tropiezo hace falta el grande
             await asyncio.to_thread(fallos.hizo, nombre, resumen, str(e))
             return str(e), True
 

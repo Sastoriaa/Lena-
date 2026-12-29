@@ -518,6 +518,7 @@ class Avisador:
         from descanso import Descanso  # necesita Aviso
         self.descanso = Descanso()
         self.quieto = lambda: 0.0       # segundos sin tocar el PC, para no perderse la pausa entre una vuelta y otra
+        self.espera_correo = lambda: False  # si le pidió avisar cuando llegue alguno
         self.asomar = None              # corrutina (texto): lo escribe en pequeño mientras llega la pausa
         self.esperando: dict[str, float] = {}  # lo que ya tocaba decir, y desde cuándo aguarda
         self.propios = []               # funciones (ahora, idioma) con avisos de otros módulos: su horario, sus gastos
@@ -572,8 +573,9 @@ class Avisador:
         pendientes = [([], a) for a in await asyncio.to_thread(_vencidos, ahora, idioma)]
         for traer_propios in self.propios:
             pendientes += [([a.clave], a) for a in await asyncio.to_thread(traer_propios, ahora, idioma) if a.clave not in guardado["dados"]]
-        if self.ajustes["avisos"]:
+        if self.ajustes["avisos"] or await asyncio.to_thread(self.espera_correo):
             self._consultar_si_toca(ahora, s)
+        if self.ajustes["avisos"]:
             dados = guardado["dados"]
             pendientes += [([a.clave], a) for a in de_eventos(self.eventos, ahora, self.ajustes["avisos_minutos"], idioma)
                            if a.clave not in dados]

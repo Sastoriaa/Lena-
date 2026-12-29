@@ -280,7 +280,7 @@ class SusListas(ConNuclear):
         self.poner("esta", "b", "c", "d")
         with mock.patch.object(catalogo, "cancion", side_effect=AssertionError):  # no la busca: podría ser otra versión
             h.guardar_musica("me_gusta", [], "")
-        self.assertEqual(self.y.rate_song.call_args.args[0], "esta")
+        self.y.rate_song.assert_not_called()  # queda en su PC: la cuenta no hace falta
         self.assertEqual([t[0] for t in catalogo.copiada("", "LM")["temas"]], ["esta", "v1"])
         self.esperar(lambda: self.en_nuclear("Me gusta") == ["v1", "esta"])
 
@@ -295,10 +295,13 @@ class SusListas(ConNuclear):
         catalogo.olvidar_listas()  # al salir de su cuenta, la que hizo con Lena se queda
         self.assertEqual([x["nombre"] for x in catalogo._copia()["listas"]], ["Para el gym"])
 
-    def test_un_me_gusta_sin_copia_no_parece_la_lista_completa(self):
-        catalogo.olvidar_listas()
+    def test_lo_que_cambio_con_lena_sigue_ahi_al_volver_a_copiar_la_cuenta(self):
         catalogo.cambiar_copia("LM", "Me gusta", [p("x")], antes=True)
-        self.assertIsNone(catalogo.copiada("", "LM"))
+        catalogo.cambiar_copia("PL1", "Estudio 📚", [p("e1")], quitar=True)
+        with mock.patch.object(catalogo.time, "sleep"):
+            catalogo.copiar_listas()
+        self.assertEqual([t[0] for t in catalogo.copiada("", "LM")["temas"]], ["v1", "x"])
+        self.assertEqual([t[0] for t in catalogo.copiada("estudio")["temas"]], ["e0", "e2"])
 
 
 class LaPuerta(unittest.TestCase):

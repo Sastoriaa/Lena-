@@ -211,6 +211,7 @@ class Asistente:
         self.avisador.propios = [agenda.por_avisar, dinero.por_avisar]
         self.dieta = ligera.Dieta(self.oido)
         self.vigia = reglas.Vigia()
+        reglas.correos, reglas.con_google, self.avisador.espera_correo = lambda: self.avisador.correos, self.avisador.conectada, reglas.por_correo
         self.encargos = encargos.Encargos(self.estado, self._termino_encargo, lambda: self.charla.cli)
         herramientas.al_encargar = self._al_encargar
         self.telegrama = telegrama.Telegrama(self._al_llegar, self._al_responder, self._al_cambiar_estado)

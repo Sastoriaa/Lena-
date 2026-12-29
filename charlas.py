@@ -136,6 +136,22 @@ def recordar_charlas(desde: str, hasta: str, tema: str) -> str:
     return aviso + "\n\n".join(reversed(partes))
 
 
+def hace_poco(ahora: datetime | None = None, horas: int = 6, cuantas: int = 12, letras: int = 3500) -> str:
+    """Lo último que hablaron, para seguir el hilo aunque el programa se haya cerrado y abierto."""
+    ahora, salen, largo = ahora or datetime.now(), [], 0
+    if not guardar:
+        return ""
+    for dia in (ahora.date(), ahora.date() - timedelta(days=1)):
+        for c in reversed(_del_dia(dia)):
+            if ahora - datetime.fromisoformat(f"{dia} {c['hora']}") > timedelta(hours=horas) or len(salen) == cuantas:
+                return "\n".join(reversed(salen))
+            linea = f"{c['hora']} Dijo: {c['dijo'][:400]}" + (f" (hiciste: {', '.join(c['hizo'][:8])})" if c.get("hizo") else "") + (f" / Contestaste: {c['contesto'][:300]}" if c["contesto"] else "")
+            if (largo := largo + len(linea)) > letras:
+                return "\n".join(reversed(salen))
+            salen.append(linea)
+    return "\n".join(reversed(salen))
+
+
 def olvidar_charlas(desde: str, hasta: str) -> str:
     """Borra días enteros. Sin fechas, todo."""
     dias = _dias()

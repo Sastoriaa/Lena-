@@ -26,7 +26,7 @@ ME_GUSTA = "LM"
 LISTAS = DATOS / "mis_listas.json"  # una copia de sus me gusta y sus listas: así suenan de una, y son suyas aunque un día no tenga la cuenta
 COPIAR_CADA = 3  # días
 TIPOS = ["cancion", "artista", "album", "lista", "ambiente", "mi_mezcla", "mis_me_gusta"]
-SIN_CUENTA = "Para eso falta que entre a su cuenta, una sola vez: Ajustes, «Entrar a YouTube Music». Sin eso sí puedes poner canciones, álbumes, artistas y listas."
+SIN_CUENTA = "Eso saldría de su cuenta de YouTube Music, que no está abierta, y no hace falta: sus listas y me gusta están en su PC, y lo que más oye, en mas_escuchado."
 
 
 # ---------- La cuenta ----------
@@ -100,7 +100,7 @@ def _hace(fecha: str) -> float:
 def al_dia() -> None:
     """Sus gustos una vez por semana y sus listas cada tres días, si entró a su cuenta."""
     (DATOS / "musica.clave").unlink(missing_ok=True)  # los encabezados que antes había que pegar: vencían, y ya no hacen falta
-    toca = [f for f, vence in ((aprender_de_la_cuenta, _hace(gustos.de_la_cuenta().get("fecha", "")) >= 7), (copiar_listas, _hace(_copia()["fecha"]) >= COPIAR_CADA)) if vence]
+    toca = [f for f, vence in ((aprender_de_la_cuenta, not (DATOS / "oidas.json").exists() and _hace(gustos.de_la_cuenta().get("fecha", "")) >= 7), (copiar_listas, _hace(_copia()["fecha"]) >= COPIAR_CADA)) if vence]
     if conectada() and toca:
         cerrado, puesta = TOCADISCOS.canal is None, TOCADISCOS.ultima
         for f in toca:
@@ -156,7 +156,12 @@ def copiar_listas() -> None:
     with _candado:
         d = _copia()
         antes = {x["id"]: x for x in d["listas"] if x["id"]}
-        nuevas = [{"nombre": n, "id": i, "temas": list(map(_resumida, t)), "pasados": antes.get(i, {}).get("pasados", [])} for n, i, t in traidas]
+        nuevas = []
+        for n, i, t in traidas:
+            era = antes.get(i, {})
+            suyas, quitadas, hay = era.get("puestas", []), set(era.get("quitadas", [])), {p["source"]["id"] for p in t}
+            nuevas.append({"nombre": n, "id": i, "temas": [x for x in map(_resumida, t) if x[0] not in quitadas] + [x for x in era.get("temas", []) if x[0] in suyas and x[0] not in hay],
+                           "pasados": era.get("pasados", []), "puestas": suyas, "quitadas": sorted(quitadas)})  # lo que cambió con Lena no está en la cuenta
         escribir_json(LISTAS, {"fecha": str(date.today()), "listas": nuevas + [x for x in d["listas"] if not x["id"]]})
     pasar_listas()
 
@@ -200,11 +205,14 @@ def cambiar_copia(id_: str, nombre: str, pistas: list[dict], quitar: bool = Fals
         d, ids = _copia(), {p["source"]["id"] for p in pistas}
         x = next((x for x in d["listas"] if (x["id"] == id_ if id_ else not x["id"] and x["nombre"] == nombre)), None)
         if not x:
-            if quitar or id_ == ME_GUSTA:  # todavía no se ha copiado: con una sola parecería completa
+            if quitar:
                 return
             d["listas"].append(x := {"nombre": nombre, "id": id_, "temas": [], "pasados": []})
         quedan, nuevas = [t for t in x["temas"] if t[0] not in ids], [] if quitar else list(map(_resumida, pistas))
         x["temas"] = nuevas + quedan if antes else quedan + nuevas
+        if id_:
+            puestas, quitadas = set(x.get("puestas", [])), set(x.get("quitadas", []))
+            x["puestas"], x["quitadas"] = (sorted(puestas - ids), sorted(quitadas | ids)) if quitar else (sorted(puestas | ids), sorted(quitadas - ids))
         escribir_json(LISTAS, d)
     threading.Thread(target=pasar_listas, daemon=True).start()
 
@@ -325,6 +333,10 @@ def lo_que_pide(busqueda: str, tipo: str) -> tuple[str, str, str, list[dict]]:
         return _de_la_copia(x, "las canciones que le gustan")
     if tipo == "lista" and (x := copiada(busqueda)):
         return _de_la_copia(x, f"la lista «{x['nombre']}»")
+    if tipo == "mi_mezcla":
+        import oidas  # él carga este módulo
+        if oidas.hay() and (temas := oidas.mezcla()):
+            return f"https://music.youtube.com/watch?v={temas[0]['source']['id']}", temas[0]["title"], "una mezcla de lo que más oye", temas
     y, revuelta = _abierto(), False
     if tipo == "artista":
         a = _artista(busqueda)
@@ -398,49 +410,57 @@ def explorar(que: str, sobre: str) -> str:
 
 # ---------- Su biblioteca ----------
 
+def _en_nuclear() -> dict[str, str]:
+    """Las que tiene en el reproductor, también las que armó allá sin Lena: nombre e identificador."""
+    try:
+        return {x["name"]: x["id"] for x in NUCLEAR.pedir("Playlists.getIndex") or []} if NUCLEAR.abierto() else {}
+    except Rechazada:
+        return {}
+
+
 def biblioteca(que: str) -> str:
-    y = _con_cuenta()
+    """Sale de lo que está en su PC; de la cuenta, solo si no hay nada y entró a ella."""
     if que == "listas":
-        r = [f"{x['title'][:80]} ({x.get('count') or '?'} canciones)" for x in _mis_listas()]
-    else:
-        r = [_nombre(c) for c in (_pedir(y.get_history) if que == "historial" else _pedir(y.get_liked_songs, 50)["tracks"])[:40]]
-    return json.dumps(r, ensure_ascii=False)
+        cuantas = {x["nombre"]: len(x["temas"]) for x in _copia()["listas"] if x["temas"]}
+        r = [f"{n} ({c} canciones)" for n, c in cuantas.items()] + [n for n in _en_nuclear() if n not in cuantas]
+        return json.dumps(r, ensure_ascii=False) if r else "Todavía no tiene listas. Se las puedes crear con guardar_musica."
+    if que == "me_gusta" and (x := copiada("", ME_GUSTA)):
+        return json.dumps([f"{t[1]} - {', '.join(t[2])}" for t in x["temas"][:60]], ensure_ascii=False)
+    if not conectada():
+        return "De eso no hay nada en su PC. Lo que ha oído está en mas_escuchado, y lo aprendido de sus gustos en gustos."
+    y = _con_cuenta()
+    return json.dumps([_nombre(c) for c in (_pedir(y.get_history) if que == "historial" else _pedir(y.get_liked_songs, 50)["tracks"])[:40]], ensure_ascii=False)
+
+
+def nueva_lista(nombre: str, pistas: list[dict]) -> str:
+    """En su reproductor y en su PC. No necesita ninguna cuenta."""
+    nombre = " ".join(nombre.split())[:80]
+    if any(normalizar(nombre) == normalizar(n) for n in [*(x["nombre"] for x in _copia()["listas"] if x["temas"]), *_en_nuclear()]):
+        raise Rechazada(f"Ya tiene una lista que se llama «{nombre}». Agrégalas a esa, o usa otro nombre.")
+    cambiar_copia("", nombre, pistas)
+    return f"Creaste la lista «{nombre}» en su reproductor, Nuclear, y ya la puede poner por su nombre."
 
 
 def guardar(accion: str, canciones: list[str], lista: str, exacta: dict | None = None) -> str:
-    """Con `exacta`, esa grabación, que es la que suena, y no otra que se llame igual."""
-    y = _con_cuenta()
+    """Todo queda en su PC y en Nuclear. Con `exacta`, esa grabación, que es la que suena, y no otra que se llame igual."""
     temas = [{"videoId": exacta["source"]["id"], **exacta}] if exacta else [cancion(c) for c in dict.fromkeys(canciones)][:50]
     if not temas:
         raise Rechazada("Falta decir qué canción.")
-    cuales, ids, pistas = "; ".join(_nombre(t) for t in temas), [t["videoId"] for t in temas], [exacta] if exacta else _pistas(temas)
-    if accion in ("agregar_a_lista", "crear_lista"):
+    cuales, pistas = "; ".join(_nombre(t) for t in temas), [exacta] if exacta else _pistas(temas)
+    if accion in ("agregar_a_lista", "quitar_de_lista", "crear_lista"):
         if not lista.strip():
             raise Rechazada("Falta el nombre de la lista.")
-        if accion == "agregar_a_lista" and (x := copiada(lista)) and not x["id"]:  # una que guardó Lena
-            cambiar_copia("", x["nombre"], pistas)
-            return f"Agregué a «{x['nombre']}»: {cuales}."
-        existe = _mi_lista(lista)
-        if accion == "agregar_a_lista":
-            if not existe:
-                raise Rechazada(f"No tiene una lista que se llame así. Tiene: {', '.join(x['title'][:60] for x in _mis_listas()[:20])}.")
-            r = _pedir(y.add_playlist_items, existe["playlistId"], ids)
-            if "SUCCEEDED" not in str(r):
-                raise Rechazada("YouTube Music no las agregó. Puede que ya estuvieran en esa lista.")
-            cambiar_copia(existe["playlistId"], existe["title"][:80], pistas) if copiada("", existe["playlistId"]) else None
-            return f"Agregué a «{existe['title']}»: {cuales}."
-        if existe:
-            raise Rechazada(f"Ya tiene una lista que se llama «{existe['title']}». Agrégalas a esa, o usa otro nombre.")
-        if not isinstance(nueva := _pedir(y.create_playlist, lista.strip()[:100], "", "PRIVATE", ids), str):
-            raise Rechazada("YouTube Music no dejó crear la lista.")
-        cambiar_copia(nueva, lista.strip()[:80], pistas)
-        return f"Creé la lista privada «{lista.strip()[:100]}» con: {cuales}."
-    from ytmusicapi.models.content.enums import LikeStatus
-
-    nota = {"me_gusta": LikeStatus.LIKE, "no_me_gusta": LikeStatus.DISLIKE, "quitar_me_gusta": LikeStatus.INDIFFERENT}[accion]
-    for i in ids:
-        _pedir(y.rate_song, i, nota)
-        time.sleep(0.2)
+        if accion == "crear_lista":
+            return f"{nueva_lista(lista, pistas)} Tiene: {cuales}."
+        quitar = accion == "quitar_de_lista"
+        if x := copiada(lista):
+            cambiar_copia(x["id"], x["nombre"], pistas, quitar=quitar)
+            return f"{'Quitaste de' if quitar else 'Agregaste a'} «{x['nombre']}»: {cuales}."
+        suya = next((n for n in _en_nuclear() if SequenceMatcher(None, normalizar(lista), normalizar(n)).ratio() >= 0.75), None)
+        if not suya or quitar:
+            raise Rechazada(f"No encontré esa lista. Tiene: {biblioteca('listas')[:600]}")
+        NUCLEAR.copiar_lista(suya, pistas)
+        return f"Agregaste a «{suya}»: {cuales}."
     cambiar_copia(ME_GUSTA, "Me gusta", pistas, quitar=accion != "me_gusta", antes=True)
     return f"Hecho, {accion.replace('_', ' ')}: {cuales}."
 
