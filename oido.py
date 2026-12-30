@@ -718,7 +718,7 @@ class Oido:
     def listo(self) -> bool:
         return (self._modelo is not None or self._soltado) and hasattr(self, "_vad")
 
-    # ---------- Pesar menos mientras juega ----------
+    # ---------- Pesar menos mientras juega o falta memoria ----------
 
     def aligerar(self, si: bool) -> None:
         self._ligero = si
@@ -735,7 +735,7 @@ class Oido:
             return False
         with self._turno:
             self._modelo, self._soltado, self._recien, self._ultima = None, True, None, None
-        logging.info("Oído: suelto el modelo mientras juega")
+        logging.info("Oído: suelto el modelo hasta que haga falta")
         return True
 
     def _con_modelo(self) -> Escucha:

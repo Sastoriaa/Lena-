@@ -216,7 +216,7 @@ class Oyente:
         return time.monotonic() - self.seguimiento.vista < 6 * CADA
 
     def _trabajar(self) -> None:
-        from nuclear import NUCLEAR
+        from reproductor import MUSICA
         from parlantes import Salida
         from sonando import Lector
 
@@ -232,7 +232,7 @@ class Oyente:
                 ahora = time.monotonic()
                 if salida.nivel() > 0.001:
                     sono = ahora
-                    self.seguimiento.mirar(NUCLEAR.leer() or lector.leer(), ahora)
+                    self.seguimiento.mirar(MUSICA.leer() or lector.leer(), ahora)
                 elif ahora - sono > DESCANSO:
                     lector.cerrar()
                 time.sleep(CADA)

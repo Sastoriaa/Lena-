@@ -70,6 +70,7 @@ import nube
 import pronuncia
 import quiso
 import quien
+import ram
 import reacciones
 import reglas
 import sentido
@@ -87,7 +88,7 @@ from herramientas import BASE, DATOS
 from mensajes import CUENTALO
 from oido import SONIDOS, Atencion, Oido, llama_a_alguien, separar_nombre, si_o_no
 from voz import Voz
-from nuclear import NUCLEAR
+from reproductor import MUSICA
 from tocadiscos import TOCADISCOS
 
 # Lo que se le puede pedir que se ponga, y cómo se llama en acompana.py.
@@ -214,6 +215,7 @@ class Asistente:
         agenda.al_cambiar, agenda.al_mostrar = self._al_cambiar_agenda, self._al_mostrar_dia
         self.avisador.propios = [agenda.por_avisar, dinero.por_avisar]
         self.dieta = ligera.Dieta(self.oido)
+        self.zen = ram.Vigia()
         self.vigia = reglas.Vigia()
         reglas.correos, reglas.con_google, self.avisador.espera_correo = lambda: self.avisador.correos, self.avisador.conectada, reglas.por_correo
         self.encargos = encargos.Encargos(self.estado, self._termino_encargo, lambda: self.charla.cli)
@@ -256,7 +258,7 @@ class Asistente:
             "entrena": {"puede": entrenar.se_puede(), "ahora": bool(self.entrena), "suyo": escucha.cual() == escucha.SUYA, "minimo": entrenar.MINIMO, "ultimo": entrenar.ultimo()},
             "conoce_voz": self.dueno.la_conoce, "puede_conocerla": self.dueno.lista,
             "voces": self._voces(), "clave_voz": nube.CLAVE.exists() or nube.CLAVE_FISH.exists(),
-            "tocadiscos": {"hace_falta": not NUCLEAR.sirve(), "puede": tocadiscos.se_puede(), "cuenta": TOCADISCOS.con_cuenta(), "entrando": TOCADISCOS.entrando},
+            "tocadiscos": {"hace_falta": not MUSICA.sirve(), "puede": tocadiscos.se_puede(), "cuenta": TOCADISCOS.con_cuenta(), "donde": MUSICA.nombre, "suya": MUSICA.con_cuenta(), "entrando": TOCADISCOS.entrando},
             "prepara": self.voz.faltan > 0,
             "revisado": self.avisador.revisado, "lleva": self.lleva, "carga": self.cargando, "fichas": self._fichas(), "telegram": self.telegrama.para_ajustes(),
             "dicta": self.dicta, "puede_dictar": bool(mano.DICTAR),
@@ -783,7 +785,7 @@ class Asistente:
                 if not self.ocupada and self.pedidos.empty():
                     await self.charla.renovar()
                 await asyncio.to_thread(TOCADISCOS.descansar)
-                await asyncio.to_thread(NUCLEAR.cuidar)
+                await asyncio.to_thread(MUSICA.cuidar)
                 if time.monotonic() > self._otra_lista and await asyncio.to_thread(self._leer_contactos):
                     self._otra_lista = time.monotonic() + 3600
                 if time.monotonic() > self._otra_vuelta and not (await asyncio.to_thread(self._situacion))["inmerso"]:
@@ -796,6 +798,12 @@ class Asistente:
                 if self.ajustes["reacciona"] and self._libre() and not self.grabacion and not modos.sin_avisos() \
                         and (r := await asyncio.to_thread(self._mirar_pc)):
                     await self.reaccionar(r)
+                if self.ajustes["reacciona"] and self._libre() and not self.grabacion and not modos.sin_avisos() and (gasta := await asyncio.to_thread(self.zen.mirar)) \
+                        and not (await asyncio.to_thread(self._situacion))["inmerso"]:
+                    self.zen.ofrecido()
+                    self._en_marcha(self._contar(avisos.Aviso(
+                        "zen", f"Zen ya gasta {gasta / 1024:.1f} gigas solo en gráficos. ¿Lo reinicio? Vuelve con tus pestañas.",
+                        "le ofreció reiniciar Zen porque se infló en memoria; si acepta, usa memoria_ram con reiniciar_zen")))
             except Exception:
                 logging.exception("Reacciones")
                 await asyncio.sleep(300)
@@ -938,11 +946,12 @@ class Asistente:
         self.dictado.iniciar()
         self.musica.iniciar()
         gustos.OYENTE.iniciar()
-        NUCLEAR.al_fallar = lambda cual: asyncio.run_coroutine_threadsafe(self._contar(avisos.Aviso("recado", *(
+        MUSICA.al_fallar = lambda cual: asyncio.run_coroutine_threadsafe(self._contar(avisos.Aviso("recado", *(
             (f"No pude ponerte {cual}: YouTube no la quiso dar y esa misma versión no está en otro lado. No puse otra.", f"le contó que {cual} no se pudo poner") if cual else
             ("YouTube está rechazando las canciones ahora mismo. Tu lista sigue ahí, y yo la vuelvo a probar sola, cada vez con más espera para que se le pase.", "le contó que YouTube está rechazando la música")))), self.ciclo)
         threading.Thread(target=en_archivo.mirar, daemon=True).start()
-        threading.Thread(target=NUCLEAR.retomar, daemon=True).start()  # si ella se cerró mal, quedó sonando donde no se ve
+        threading.Thread(target=MUSICA.retomar, daemon=True).start()  # si ella se cerró mal, quedó sonando donde no se ve
+        MUSICA.al_entrar = catalogo.al_dia  # trae sus listas y sus me gusta apenas entre
         self._musica_al_dia()
         if not self.ajustes["microfono"]:
             self.oido.activo.clear()
@@ -1530,7 +1539,7 @@ class Asistente:
             await self.cambiar_ajustes({"microfono": not self.ajustes["microfono"]})
         elif que == "musica":
             with contextlib.suppress(herramientas.Rechazada):
-                await asyncio.to_thread(NUCLEAR.mostrar)
+                await asyncio.to_thread(MUSICA.mostrar)
         elif que in ("escribir", "ajustes", "dia"):
             self.a_ventana("traer")
             await (self.ver_dia(date.today(), abrir=True) if que == "dia" else self.enviar({"tipo": "abrir", "cual": que}))

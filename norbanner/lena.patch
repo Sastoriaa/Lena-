@@ -12,20 +12,42 @@ index 160e422..de06066 100644
      WebSearch(String),
      Session(session::Action),
 diff --git a/apps/shell/src/app.rs b/apps/shell/src/app.rs
-index 9968af2..1c4595c 100644
+index 778b12f..f40d368 100644
 --- a/apps/shell/src/app.rs
 +++ b/apps/shell/src/app.rs
-@@ -142,6 +142,9 @@ const REST_EVERY: Duration = Duration::from_secs(5 * 60);
+@@ -88,6 +88,7 @@ mod depth;
+ mod desk;
+ mod desk_icons;
+ mod screen_walls;
++mod veil;
+ mod wallpaper;
+ 
+ pub const HEALTH_CHECK: u32 = WM_APP + 1;
+@@ -141,6 +142,14 @@ const REST_EVERY: Duration = Duration::from_secs(5 * 60);
  const TIMER_POINTER: usize = 10;
  const TIMER_LOGO: usize = 11;
  const LOGO_EVERY: u32 = 40;
 +/// Moves Lena's light, only while she has it.
 +const TIMER_LENA: usize = 71;
 +const LENA_EVERY: u32 = 50;
++/// Whether to offer newer versions. They are the official ones: installed
++/// over this one, Lena would go without a word.
++const OFFERS_UPDATES: bool = false;
++/// Wallpaper Engine's last picture, over it while it starts again.
++const TIMER_VEIL: usize = 72;
  /// The pointer may have rested long enough on an edge shared with another
  /// monitor.
  const TIMER_DWELL: usize = 40;
-@@ -412,13 +415,25 @@ unsafe extern "system" fn win_event(
+@@ -204,6 +213,8 @@ enum Work {
+         std::collections::HashMap<String, u32>,
+     ),
+     Avatar(IconImage),
++    /// Wallpaper Engine's wallpaper as it is now, and what for.
++    Engine(veil::For, Option<IconImage>),
+     Logo(u64, Logo),
+     Backdrop(u64, IconImage),
+     /// A screen's own wallpaper: the screen, its file, sharp and blurred.
+@@ -425,13 +436,25 @@ unsafe extern "system" fn win_event(
  /// so the sender gets an immediate answer).
  pub fn is_known_command(command: &str) -> bool {
      let words: Vec<&str> = command.split_whitespace().collect();
@@ -52,7 +74,7 @@ index 9968af2..1c4595c 100644
              ]
              | [
                  "launcher" | "session" | "dashboard",
-@@ -435,7 +450,7 @@ pub fn is_known_command(command: &str) -> bool {
+@@ -450,7 +473,7 @@ pub fn is_known_command(command: &str) -> bool {
              | ["workspace", _]
              | ["osd", "show" | "mixer"]
              | [
@@ -61,7 +83,23 @@ index 9968af2..1c4595c 100644
                  "toggle" | "open" | "close"
              ]
              | ["update", "available" | "progress", _]
-@@ -3395,6 +3410,36 @@ impl App {
+@@ -1247,6 +1270,7 @@ pub struct App {
+     engine_wallpaper: Option<PathBuf>,
+     /// When Wallpaper Engine's running was last looked at.
+     engine_checked: Instant,
++    veil: veil::Veil,
+     captured_at: Instant,
+     /// The sound's analysis, while a song plays and something shows it.
+     spectrum: Option<norbanner_shell::spectrum::Spectrum>,
+@@ -1507,6 +1531,7 @@ impl App {
+             engine_watch: None,
+             engine_wallpaper: None,
+             engine_checked: Instant::now(),
++            veil: veil::Veil::default(),
+             captured_at: Instant::now(),
+             spectrum: None,
+             eye_target: (0.0, 0.0),
+@@ -3427,6 +3452,36 @@ impl App {
          });
      }
  
@@ -98,7 +136,7 @@ index 9968af2..1c4595c 100644
      /// The right-click menu of the app under the pointer, in the bar or the
      /// launcher: pin or unpin it, open another window, close its windows.
      /// (`lx`, `ly`) is the pointer in logical pixels, (`x`, `y`) in the
-@@ -3439,6 +3484,9 @@ impl App {
+@@ -3471,6 +3526,9 @@ impl App {
                      Some(Action::OpenTrayApp(path)) => {
                          return self.tray_menu(i, &path, x, y);
                      }
@@ -108,20 +146,49 @@ index 9968af2..1c4595c 100644
                      Some(Action::OpenFolder(crate::modules::bar::MORE)) => return,
                      // One of the apps the bar has no room for.
                      Some(action @ Action::ActivateApp { .. }) => {
-@@ -4973,8 +5021,12 @@ impl App {
+@@ -4915,7 +4973,7 @@ impl App {
+     /// put it off a moment ago.
+     fn update_available(&mut self, version: &str) {
+         let version = version.trim_start_matches('v');
+-        if !self.config.general.check_updates || !newer(version, env!("CARGO_PKG_VERSION")) {
++        if !OFFERS_UPDATES || !self.config.general.check_updates || !newer(version, env!("CARGO_PKG_VERSION")) {
+             return;
+         }
+         if self.update_check.pending.as_deref() != Some(version) {
+@@ -4935,6 +4993,7 @@ impl App {
+     fn engine_changed(&mut self, folder: Option<PathBuf>) {
+         self.state.engine = folder.is_some();
+         self.engine_wallpaper = None;
++        self.forget_veil();
+         self.wallpaper_stamp = None;
+         self.engine_watch = folder.and_then(|folder| {
+             FileWatch::new(&folder, self.control.0 as isize, WM_ENGINE_WALLPAPER)
+@@ -4975,7 +5034,10 @@ impl App {
+ 
+     /// Brings the bubble of the pending update back once "Later" is over.
+     fn remind_update(&mut self) {
+-        if self.state.update.is_some() || !self.config.general.check_updates {
++        if !OFFERS_UPDATES
++            || self.state.update.is_some()
++            || !self.config.general.check_updates
++        {
+             return;
+         }
+         let Some(pending) = self.update_check.pending.clone() else {
+@@ -5005,8 +5067,11 @@ impl App {
      /// background: it looks for a newer version, then installs it or tells
      /// the shell (Settings → automatic updates). The shell itself never
      /// touches the network.
 +    ///
-+    /// With automatic updates on, this build does not ask: the official
-+    /// version would take its place, and Lena would go without a word.
++    /// This build does not ask (`OFFERS_UPDATES`).
      fn maybe_check_for_update(&mut self) {
-         if !self.config.general.check_updates
-+            || self.config.general.auto_update
+-        if !self.config.general.check_updates
++        if !OFFERS_UPDATES
++            || !self.config.general.check_updates
              || self.state.update.is_some()
              || !self.update_check.due(SystemTime::now())
              || idle_for() < UPDATE_IDLE
-@@ -5251,6 +5303,16 @@ impl App {
+@@ -5283,6 +5348,16 @@ impl App {
                      }
                  });
              }
@@ -138,7 +205,7 @@ index 9968af2..1c4595c 100644
              Action::WebSearch(query) => {
                  self.close_keyboard_drawers();
                  let encoded: String = query
-@@ -5997,6 +6059,10 @@ impl App {
+@@ -6029,6 +6104,10 @@ impl App {
          if source.is_empty() {
              return;
          }
@@ -149,7 +216,7 @@ index 9968af2..1c4595c 100644
          let found = self
              .state
              .desktop_apps
-@@ -6163,7 +6229,36 @@ impl App {
+@@ -6195,7 +6274,36 @@ impl App {
          }
      }
  
@@ -186,7 +253,7 @@ index 9968af2..1c4595c 100644
          let words: Vec<&str> = command.split_whitespace().collect();
          match words.as_slice() {
              ["drawers", "close"] => self.perform(Action::CloseDrawers),
-@@ -6199,6 +6294,11 @@ impl App {
+@@ -6231,6 +6339,11 @@ impl App {
                      }
                  }
              }
@@ -198,10 +265,11 @@ index 9968af2..1c4595c 100644
              ["quit"] => self.quit = true,
              ["reload"] => self.reload_config(),
              ["apps", "reload"] => self.reload_apps(),
-@@ -6859,6 +6959,17 @@ impl App {
+@@ -6902,6 +7015,18 @@ impl App {
                      screen.tick |= shows_logo(screen, border);
                  }
              }
++            Event::Timer(TIMER_VEIL) => self.veil_tick(),
 +            Event::Timer(TIMER_LENA) => {
 +                if self.state.lena.light(now).is_none() {
 +                    // SAFETY: Stops our own window's timer.
@@ -216,7 +284,7 @@ index 9968af2..1c4595c 100644
              Event::Timer(TIMER_WAVE) => {
                  for screen in &mut self.screens {
                      screen.dirty |= screen.lyrics.wanted;
-@@ -6974,6 +7085,7 @@ impl App {
+@@ -7017,6 +7142,7 @@ impl App {
              }
              Event::CheckGpu => {
                  self.check_gpu();
@@ -224,7 +292,23 @@ index 9968af2..1c4595c 100644
              }
              Event::Quit => self.quit = true,
          }
-@@ -8886,6 +8998,11 @@ mod tests {
+@@ -7181,6 +7307,7 @@ impl App {
+                 // Wallpaper Engine's file changed, not Windows' wallpaper:
+                 // its stamp would drop the change, so force the re-read.
+                 self.wallpaper_forced = true;
++                self.forget_veil();
+                 // SAFETY: One-shot timer on our window, restarted by each change.
+                 unsafe {
+                     SetTimer(Some(self.control), TIMER_WALLPAPER, 400, None);
+@@ -7284,6 +7411,7 @@ impl App {
+                         self.mark_all_dirty();
+                     }
+                 }
++                Work::Engine(what, picture) => self.engine_seen(what, picture),
+                 Work::Subject(found) => self.subject_found(*found),
+                 Work::DeskItems(items, layout) => self.desk_items_arrived(items, &layout),
+                 Work::ShelfKept(files) => self.keep_on_shelf(crate::draft::Taken {
+@@ -8938,6 +9066,11 @@ mod tests {
          assert!(is_known_command("drawers close bluetooth"));
          assert!(is_known_command("drawers toggle battery"));
          assert!(is_known_command("battery toggle"));
@@ -236,6 +320,390 @@ index 9968af2..1c4595c 100644
          assert!(is_known_command("launcher toggle"));
          assert!(!is_known_command("drawers toggle"));
          assert!(!is_known_command("drawers toggle unknown"));
+diff --git a/apps/shell/src/app/desk.rs b/apps/shell/src/app/desk.rs
+index 988be41..554e542 100644
+--- a/apps/shell/src/app/desk.rs
++++ b/apps/shell/src/app/desk.rs
+@@ -702,7 +702,7 @@ impl App {
+     pub(super) fn desk_wants_frame(&self) -> bool {
+         self.desks
+             .iter()
+-            .any(|d| (d.dirty || d.tick) && (!d.covered || d.raised()))
++            .any(|d| (d.dirty || d.tick) && (!d.covered || d.raised() || d.hold))
+     }
+ 
+     /// Learns which layers windows cover. Seen again, the musical wallpaper
+@@ -715,6 +715,7 @@ impl App {
+         if changed && self.music_wall() {
+             self.sync_lyrics();
+         }
++        self.follow_engine();
+     }
+ 
+     /// Once a second: what changes with time redraws, the load is sampled
+@@ -815,7 +816,9 @@ impl App {
+         let drawn: Vec<bool> = self
+             .desks
+             .iter()
+-            .map(|desk| (desk.dirty || desk.tick) && (!desk.covered || desk.raised()))
++            .map(|desk| {
++                (desk.dirty || desk.tick) && (!desk.covered || desk.raised() || desk.hold)
++            })
+             .collect();
+         if !drawn.contains(&true) {
+             return;
+@@ -923,6 +926,7 @@ impl App {
+             });
+             desk.dirty = false;
+             desk.tick = false;
++            desk.hold = false;
+             let tokens = Tokens::for_scale(&self.config, desk.scale);
+             let bounds = desk.bounds();
+             let pointer = desk.pointer;
+@@ -1005,6 +1009,8 @@ impl App {
+                         live.paint(ui.p, bounds);
+                     } else if crate::ui::paints_wallpaper(config, state) {
+                         widgets::wallpaper(&mut ui, bounds);
++                    } else {
++                        widgets::veil(&mut ui, bounds);
+                     }
+                     ui.p.unclip();
+                 }
+diff --git a/apps/shell/src/app/veil.rs b/apps/shell/src/app/veil.rs
+new file mode 100644
+index 0000000..f4cd9d4
+--- /dev/null
++++ b/apps/shell/src/app/veil.rs
+@@ -0,0 +1,270 @@
++//! Wallpaper Engine's last picture, kept over its wallpaper while it starts.
++//!
++//! By default Wallpaper Engine closes its wallpaper when a window covers the
++//! screen, to free its memory, and starts it over when the desktop shows
++//! again: for a moment Windows' own picture is seen, then black, then the
++//! wallpaper's opening. Here a picture of it is taken now and then, and the
++//! desktop paints it from the moment the wallpaper goes until the new one
++//! looks the same, so nothing is noticed and nothing has to stay in memory.
++//!
++//! With one screen only: with several, each has its own wallpaper.
++
++use std::{
++    sync::Arc,
++    time::{Duration, Instant},
++};
++
++use norbanner_shell::icons::IconImage;
++use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
++
++use super::{App, TIMER_VEIL, Work};
++use crate::{previews, render::paint};
++
++/// The first picture is taken once the wallpaper has run this long, and
++/// another one every so often.
++const SETTLED: Duration = Duration::from_secs(8);
++const EVERY: Duration = Duration::from_secs(120);
++/// It goes after this long even if the wallpaper never looks the same.
++const LONGEST: Duration = Duration::from_secs(9);
++/// It has to look the same for this long: some start on a still of their
++/// last scene, and only then play their opening.
++const STEADY: Duration = Duration::from_millis(1500);
++const FADE: Duration = Duration::from_millis(450);
++/// How often the wallpaper underneath is looked at, and a frame of the fade.
++const LOOK_MS: u32 = 250;
++const FADE_MS: u32 = 33;
++/// The side of the pictures compared, and how far apart, of 255, two that
++/// look the same can be.
++const SMALL: usize = 32;
++const ALIKE: f32 = 13.0;
++
++/// What a look at the wallpaper is for.
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++pub(super) enum For {
++    Keeping,
++    Comparing,
++}
++
++#[derive(Default)]
++pub(super) struct Veil {
++    /// The last picture, with its number.
++    kept: Option<(u32, Arc<IconImage>)>,
++    small: Option<IconImage>,
++    count: u32,
++    /// Since when the wallpaper's window is there.
++    up: Option<Instant>,
++    taken: Option<Instant>,
++    fading: Option<Instant>,
++    /// Since when it looks the same as the picture.
++    same: Option<Instant>,
++    /// A picture is being taken on another thread.
++    busy: bool,
++    /// The timer's pace; 0 when it is stopped.
++    timer: u32,
++}
++
++/// How much of the picture shows this long into the fade.
++fn left(since: Duration) -> f32 {
++    let t = (since.as_secs_f32() / FADE.as_secs_f32()).min(1.0);
++    1.0 - t * t * (3.0 - 2.0 * t)
++}
++
++/// Whether two small pictures look the same.
++fn alike(a: &IconImage, b: &IconImage) -> bool {
++    if (a.width, a.height) != (b.width, b.height) || a.bgra.is_empty() {
++        return false;
++    }
++    let apart: u64 = a
++        .bgra
++        .iter()
++        .zip(&b.bgra)
++        .map(|(x, y)| u64::from(x.abs_diff(*y)))
++        .sum();
++    // The fourth byte, opaque in both, adds nothing.
++    let channels = (a.width * a.height * 3) as f32;
++    apart as f32 / channels < ALIKE
++}
++
++impl App {
++    /// Follows Wallpaper Engine's wallpaper: called when windows change, and
++    /// once a second.
++    pub(super) fn follow_engine(&mut self) {
++        if !self.state.engine || self.desks.len() != 1 {
++            if self.veil.kept.is_some() || self.state.veil.is_some() {
++                self.forget_veil();
++            }
++            return;
++        }
++        let now = Instant::now();
++        let Some(host) = crate::desktop::engine_host() else {
++            // It closed, or has not come up yet.
++            self.veil.up = None;
++            self.veil.fading = None;
++            self.veil.same = None;
++            if let Some((number, picture)) = &self.veil.kept
++                && self.state.veil.as_ref().is_none_or(|v| v.2 < 1.0)
++            {
++                self.state.veil = Some((*number, picture.clone(), 1.0));
++                // Drawn even now that it is covered: it has to be there
++                // already when the desktop shows again.
++                self.desks[0].hold = true;
++                self.desks[0].dirty = true;
++            }
++            self.pace_veil(0);
++            return;
++        };
++        let up = *self.veil.up.get_or_insert(now);
++        if self.state.veil.is_some() {
++            if self.veil.fading.is_none() {
++                self.pace_veil(LOOK_MS);
++            }
++        } else if !self.desks[0].covered
++            && now.duration_since(up) >= SETTLED
++            && self.veil.taken.is_none_or(|t| t.elapsed() >= EVERY)
++        {
++            self.veil.taken = Some(now);
++            self.look_at_engine(host, For::Keeping);
++        }
++    }
++
++    /// The veil's timer: looks at what is underneath, or fades it out.
++    pub(super) fn veil_tick(&mut self) {
++        if let Some(since) = self.veil.fading {
++            let shown = left(since.elapsed());
++            if shown > 0.0 {
++                if let Some(veil) = &mut self.state.veil {
++                    veil.2 = shown;
++                }
++            } else {
++                self.drop_veil();
++                self.pace_veil(0);
++            }
++            self.mark_desks_dirty();
++            return;
++        }
++        let (Some(up), Some(host)) = (self.veil.up, crate::desktop::engine_host()) else {
++            return self.follow_engine();
++        };
++        if up.elapsed() >= LONGEST {
++            self.fade_veil();
++        } else {
++            self.look_at_engine(host, For::Comparing);
++        }
++    }
++
++    /// A picture of the wallpaper arrived.
++    pub(super) fn engine_seen(&mut self, what: For, picture: Option<IconImage>) {
++        self.veil.busy = false;
++        // Taken of one that has gone since, or drew nothing.
++        let (Some(picture), true) = (picture, self.state.engine && self.veil.up.is_some()) else {
++            return;
++        };
++        let small = crate::backdrop::shrink(&picture, SMALL);
++        match what {
++            For::Keeping => {
++                self.veil.count += 1;
++                self.veil.small = Some(small);
++                self.veil.kept = Some((self.veil.count, Arc::new(picture)));
++            }
++            For::Comparing => {
++                if self.veil.fading.is_some() || self.state.veil.is_none() {
++                    return;
++                }
++                if !self.veil.small.as_ref().is_some_and(|k| alike(k, &small)) {
++                    self.veil.same = None;
++                } else if self.veil.same.get_or_insert_with(Instant::now).elapsed() >= STEADY {
++                    self.fade_veil();
++                }
++            }
++        }
++    }
++
++    /// Another wallpaper was chosen, or Wallpaper Engine closed: the picture
++    /// is not its any more.
++    pub(super) fn forget_veil(&mut self) {
++        self.veil.kept = None;
++        self.veil.small = None;
++        self.veil.taken = None;
++        self.veil.fading = None;
++        self.drop_veil();
++        self.pace_veil(0);
++        self.mark_desks_dirty();
++    }
++
++    fn fade_veil(&mut self) {
++        self.veil.fading = Some(Instant::now());
++        self.pace_veil(FADE_MS);
++    }
++
++    fn drop_veil(&mut self) {
++        self.veil.fading = None;
++        self.veil.same = None;
++        if let Some((number, ..)) = self.state.veil.take() {
++            paint::forget_image(crate::state::image_key(&format!("desk-veil:{number}")));
++        }
++    }
++
++    fn look_at_engine(&mut self, host: isize, what: For) {
++        if std::mem::replace(&mut self.veil.busy, true) {
++            return;
++        }
++        let tx = self.work_tx.clone();
++        let control = self.control.0 as isize;
++        std::thread::spawn(move || {
++            let most = if what == For::Keeping { 16_384 } else { 128 };
++            let picture = previews::capture_within(host, most, most);
++            let _ = tx.send(Work::Engine(what, picture));
++            super::wake(control);
++        });
++    }
++
++    fn pace_veil(&mut self, every: u32) {
++        if self.veil.timer == every {
++            return;
++        }
++        self.veil.timer = every;
++        // SAFETY: Starts, retimes or stops a timer on our own window.
++        unsafe {
++            if every > 0 {
++                SetTimer(Some(self.control), TIMER_VEIL, every, None);
++            } else {
++                let _ = KillTimer(Some(self.control), TIMER_VEIL);
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn flat(value: u8) -> IconImage {
++        IconImage {
++            width: 32,
++            height: 18,
++            bgra: [value, value, value, 255].repeat(32 * 18),
++        }
++    }
++
++    #[test]
++    fn a_wallpaper_that_moved_a_little_looks_the_same() {
++        assert!(alike(&flat(120), &flat(120)));
++        assert!(alike(&flat(120), &flat(128)));
++    }
++
++    #[test]
++    fn black_or_another_scene_does_not() {
++        assert!(!alike(&flat(120), &flat(0)));
++        assert!(!alike(&flat(120), &flat(150)));
++        let mut other = flat(120);
++        other.width = 16;
++        assert!(!alike(&flat(120), &other));
++    }
++
++    #[test]
++    fn it_fades_from_whole_to_nothing() {
++        assert_eq!(left(Duration::ZERO), 1.0);
++        assert!(left(FADE / 2) > 0.4 && left(FADE / 2) < 0.6);
++        assert_eq!(left(FADE * 2), 0.0);
++    }
++}
+diff --git a/apps/shell/src/desktop.rs b/apps/shell/src/desktop.rs
+index 962064d..56e6f88 100644
+--- a/apps/shell/src/desktop.rs
++++ b/apps/shell/src/desktop.rs
+@@ -80,6 +80,8 @@ pub struct DesktopLayer {
+     pub tick: bool,
+     /// Windows cover the whole screen: nothing to draw.
+     pub covered: bool,
++    /// Drawn once even so: what it shows has to be ready when they go.
++    pub hold: bool,
+     /// Click regions of the last frame (logical pixels).
+     pub hits: Vec<Hit>,
+     /// Where each widget was drawn: its index and rectangle.
+@@ -154,6 +156,7 @@ impl DesktopLayer {
+             dirty: true,
+             tick: false,
+             covered: false,
++            hold: false,
+             hits: Vec::new(),
+             placed: Vec::new(),
+             icons: Vec::new(),
+@@ -686,6 +689,37 @@ fn desktop_host() -> Option<HWND> {
+     }
+ }
+ 
++/// The window behind the desktop where a wallpaper program shows its own,
++/// while it has one there.
++pub fn engine_host() -> Option<isize> {
++    // SAFETY: Read-only window searches.
++    unsafe {
++        let shows = |host: HWND| {
++            let mut after: Option<HWND> = None;
++            while let Ok(child) = FindWindowExW(Some(host), after, None, None) {
++                let mut pid = 0u32;
++                GetWindowThreadProcessId(child, Some(&mut pid));
++                if IsWindowVisible(child).as_bool() && is_wallpaper_program(pid) {
++                    return true;
++                }
++                after = Some(child);
++            }
++            false
++        };
++        // Windows 11 keeps it inside Progman; before, beside it.
++        for parent in [FindWindowW(w!("Progman"), None).ok(), None] {
++            let mut after: Option<HWND> = None;
++            while let Ok(worker) = FindWindowExW(parent, after, w!("WorkerW"), None) {
++                if shows(worker) {
++                    return Some(worker.0 as isize);
++                }
++                after = Some(worker);
++            }
++        }
++        None
++    }
++}
++
+ #[cfg(test)]
+ mod cover_tests {
+     use super::*;
 diff --git a/apps/shell/src/lena.rs b/apps/shell/src/lena.rs
 new file mode 100644
 index 0000000..ba2c484
@@ -514,7 +982,7 @@ index 0000000..ba2c484
 +    }
 +}
 diff --git a/apps/shell/src/main.rs b/apps/shell/src/main.rs
-index c82a718..dbb30f8 100644
+index a74c41d..8ffe630 100644
 --- a/apps/shell/src/main.rs
 +++ b/apps/shell/src/main.rs
 @@ -35,6 +35,7 @@ mod hotkeys;
@@ -523,8 +991,8 @@ index c82a718..dbb30f8 100644
  mod layout;
 +mod lena;
  mod live_wallpaper;
+ mod look;
  mod lyrics;
- mod media;
 diff --git a/apps/shell/src/modules/bar.rs b/apps/shell/src/modules/bar.rs
 index 27705f0..8323a90 100644
 --- a/apps/shell/src/modules/bar.rs
@@ -837,6 +1305,72 @@ index 3d430fb..766cb12 100644
      #[test]
      fn an_own_colour_stays_and_stands_still_without_music() {
          let mut config = Config::default();
+diff --git a/apps/shell/src/modules/widgets.rs b/apps/shell/src/modules/widgets.rs
+index afa5e2e..3965063 100644
+--- a/apps/shell/src/modules/widgets.rs
++++ b/apps/shell/src/modules/widgets.rs
+@@ -319,6 +319,8 @@ pub fn draw(
+         super::music_wall::draw(ui, bounds);
+     } else if crate::ui::paints_wallpaper(ui.config, ui.state) && !ui.state.live {
+         wallpaper(ui, bounds);
++    } else {
++        veil(ui, bounds);
+     }
+     // The wallpaper's subject covers the widgets in depth, and nothing else:
+     // they go before everything. (Edited, they go over the editor's shade.)
+@@ -716,6 +718,10 @@ pub fn draw_moving(
+             ui.p.clip(reach);
+             wallpaper(ui, bounds);
+             ui.p.unclip();
++        } else if ui.state.veil.is_some() {
++            ui.p.clip(reach);
++            veil(ui, bounds);
++            ui.p.unclip();
+         }
+         if let Some(widget) = widgets.get(i) {
+             draw_one(ui, widget, i, r, bounds, view, palettes);
+@@ -726,6 +732,14 @@ pub fn draw_moving(
+ /// How long a new wallpaper takes to show over the one before.
+ pub const WALLPAPER_FADE: std::time::Duration = std::time::Duration::from_millis(450);
+ 
++/// Wallpaper Engine's last picture, while its wallpaper starts again.
++pub fn veil(ui: &mut Ui, bounds: Rect) {
++    if let Some((number, image, shown)) = ui.state.veil.clone() {
++        let key = state::image_key(&format!("desk-veil:{number}"));
++        ui.p.faded(shown, |p| p.image(key, &image, bounds, 0.0));
++    }
++}
++
+ /// The wallpaper over the whole screen, filled as Windows shows it.
+ pub fn wallpaper(ui: &mut Ui, bounds: Rect) {
+     let key = |number: u32| state::image_key(&format!("desk-wallpaper:{number}"));
+diff --git a/apps/shell/src/previews.rs b/apps/shell/src/previews.rs
+index 41a05d0..10da644 100644
+--- a/apps/shell/src/previews.rs
++++ b/apps/shell/src/previews.rs
+@@ -23,6 +23,11 @@ const MAX_H: i32 = 220;
+ 
+ /// A picture of `hwnd`, or `None` if it is minimized or cannot draw itself.
+ pub fn capture(hwnd: isize) -> Option<IconImage> {
++    capture_within(hwnd, MAX_W, MAX_H)
++}
++
++/// The same, at most `max_w` wide and `max_h` tall.
++pub fn capture_within(hwnd: isize, max_w: i32, max_h: i32) -> Option<IconImage> {
+     let window = HWND(hwnd as *mut _);
+     // SAFETY: Plain GDI on objects created and released here; `bits` points
+     // into the DIB section, which lives until it is deleted below.
+@@ -36,8 +41,8 @@ pub fn capture(hwnd: isize) -> Option<IconImage> {
+         if w < 8 || h < 8 || w > 16_384 || h > 16_384 {
+             return None;
+         }
+-        let scale = (MAX_W as f32 / w as f32)
+-            .min(MAX_H as f32 / h as f32)
++        let scale = (max_w as f32 / w as f32)
++            .min(max_h as f32 / h as f32)
+             .min(1.0);
+         let (tw, th) = (
+             ((w as f32 * scale) as i32).max(1),
 diff --git a/apps/shell/src/screen/preview.rs b/apps/shell/src/screen/preview.rs
 index ae0b3ca..3c71f19 100644
 --- a/apps/shell/src/screen/preview.rs
@@ -931,7 +1465,7 @@ index ae0b3ca..3c71f19 100644
 +    Ok(())
 +}
 diff --git a/apps/shell/src/state.rs b/apps/shell/src/state.rs
-index 6c51547..18a5c71 100644
+index 5341543..6405f03 100644
 --- a/apps/shell/src/state.rs
 +++ b/apps/shell/src/state.rs
 @@ -278,6 +278,8 @@ pub struct SystemState {
@@ -943,8 +1477,18 @@ index 6c51547..18a5c71 100644
      /// Apps running in the background with a tray icon, for the bubble.
      pub tray: Vec<TrayEntry>,
      /// Apps with sound on the default speakers, for the mixer.
+@@ -366,6 +368,9 @@ pub struct SystemState {
+     /// Wallpaper Engine shows one: its (moving) wallpaper has priority and shows
+     /// through Norbanner's desktop.
+     pub engine: bool,
++    /// Its last picture, over it while it starts again: its number, and how
++    /// much of it shows (see `app/veil.rs`).
++    pub veil: Option<(u32, Arc<IconImage>, f32)>,
+     /// The animated wallpaper (a GIF, a video) has a frame on the desktop:
+     /// the still one is not drawn under it.
+     pub live: bool,
 diff --git a/apps/shell/src/strings.rs b/apps/shell/src/strings.rs
-index 505e3e7..514ffbf 100644
+index be629bc..4f66281 100644
 --- a/apps/shell/src/strings.rs
 +++ b/apps/shell/src/strings.rs
 @@ -1851,6 +1851,51 @@ const WORDS: &[(&str, [&str; 4])] = &[

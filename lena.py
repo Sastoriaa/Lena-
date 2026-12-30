@@ -28,7 +28,7 @@ import escritorio
 import raton
 from herramientas import BASE, DATOS, IMAGENES
 from servidor import ORIGEN, PUERTO, Asistente, crear_servidor
-from nuclear import NUCLEAR
+from reproductor import MUSICA
 from tocadiscos import TOCADISCOS
 
 ANCHO, ALTO = 440, 760
@@ -75,6 +75,7 @@ class Ventana(QWebEngineView):
         pagina.setBackgroundColor(Qt.transparent)
         pagina.settings().setAttribute(QWebEngineSettings.PlaybackRequiresUserGesture, False)
         self.setPage(pagina)
+        pagina.renderProcessTerminated.connect(self.revivir)
         pantalla = QApplication.primaryScreen().availableGeometry()
         alto = min(ALTO, pantalla.height())
         self.setGeometry(pantalla.right() - ANCHO - 16, pantalla.bottom() - alto + 1, ANCHO, alto)
@@ -138,6 +139,12 @@ class Ventana(QWebEngineView):
         self.page().runJavaScript(f"JSON.stringify(window.cursor ? cursor({p.x()},{p.y()},{escritorio.sin_tocar():.1f},'{lugar}',{encima},"
                                   f"{ahora.x() - antes if lugar == 'aire' else 0},{json.dumps(estorba)},{json.dumps(apretado)}) : [false, 0])",
                                   self.atender_pagina)
+
+    def revivir(self, motivo, codigo: int) -> None:
+        """Lo que la dibuja se cayó, casi siempre por la memoria o la gráfica: sin esto quedaría invisible hasta reiniciarla."""
+        logging.warning("Se me cayó el dibujo (%s, %s): lo vuelvo a cargar", motivo.name, codigo)
+        self.al_frente = 0, False
+        QTimer.singleShot(1500, self.reload)
 
     def atender_pagina(self, respuesta) -> None:
         if not respuesta:  # la página se está recargando
@@ -232,10 +239,7 @@ class Ventana(QWebEngineView):
         if manda != self.al_frente[1]:
             self.page().runJavaScript(f"window.oculta && oculta({'true' if manda else 'false'})")
         self.al_frente = delante, manda
-        if not manda and bordes.panel(delante):  # abrió el menú: que no se lo tape
-            self.cuerpo.debajo_de(delante)
-        else:
-            self.cuerpo.apartar(manda)
+        self.cuerpo.apartar(manda)
 
     def libre_de_barras(self) -> QRect:
         if LINUX:
@@ -299,7 +303,7 @@ class Ventana(QWebEngineView):
 
     def traer(self) -> None:
         self.cuerpo.mostrar(True)
-        self.raise_()
+        self.cuerpo.apartar(False)
         self.cuerpo.activar()
 
     def dejar_pasar(self, hay_algo) -> None:
@@ -407,7 +411,7 @@ def main() -> None:
     asistente.barra.cerrar()
     conectores.cerrar()
     TOCADISCOS.cerrar()  # sin ella, no quedaría dónde pararlos
-    NUCLEAR.cerrar()
+    MUSICA.cerrar()
     servidor.should_exit = True
     hilo.join(6)
 

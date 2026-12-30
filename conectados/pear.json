@@ -1,0 +1,10 @@
+{"nombre": "Pear", "para": "lo que poner_musica, cola_de_musica y guardar_musica no hacen con su cuenta de YouTube Music: su historial, artistas y álbumes guardados, suscripciones, novedades, listas de éxitos, y editar una lista (nombre, descripción, orden, privacidad). No es para poner música ni manejarla", "tipo": "ordenes",
+ "necesita": ["{programas}/Pear/Pear.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/resto.py"], "segundos": 90, "internet": true, "ajeno": true, "privado": false,
+ "ayuda": ["que_sabe", "como"], "libres": ["que_sabe", "como", "mirar", "cambiar"], "leen": ["que_sabe", "como", "mirar"],
+ "consejo": "Primero que_sabe, luego como con el método, y ahí mirar o cambiar. «¿Qué he oído hoy?» es get_history; «sigue a Feid» es subscribe_artists.",
+ "acciones": {
+  "que_sabe": {"dice": "Todos los métodos", "orden": ["que"], "datos": {}},
+  "como": {"dice": "Qué datos pide un método", "orden": ["como", "{metodo}"], "datos": {"metodo": {"dice": "Como get_history"}}},
+  "mirar": {"dice": "Usa un método que solo consulta", "orden": ["mirar", "{metodo}", "{datos}"], "datos": {"metodo": {}, "datos": {"si_falta": "{}", "dice": "Sus datos, como un objeto JSON escrito en texto"}}},
+  "cambiar": {"dice": "Usa un método que cambia algo en su cuenta", "orden": ["cambiar", "{metodo}", "{datos}"], "datos": {"metodo": {}, "datos": {"si_falta": "{}", "dice": "Igual"}}},
+  "borrar": {"dice": "Usa un método que borra o quita algo de su cuenta", "basta_con": "\\b(?:borr|elimin|quit|vaci|limpi|dej)", "orden": ["borrar", "{metodo}", "{datos}"], "datos": {"metodo": {}, "datos": {"si_falta": "{}", "dice": "Igual"}}}}}

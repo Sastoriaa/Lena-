@@ -48,7 +48,7 @@ class ConHistorial(unittest.TestCase):
         for f in (oidas.ARCHIVO, catalogo.LISTAS):
             f.unlink(missing_ok=True)
             self.addCleanup(f.unlink, missing_ok=True)
-        for modulo, que, con in ((catalogo, "pasar_listas", mock.Mock()), (catalogo, "_en_nuclear", mock.Mock(return_value={})), (gustos, "anotar_cuenta", mock.Mock()),
+        for modulo, que, con in ((catalogo, "pasar_listas", mock.Mock()), (catalogo, "_en_el_reproductor", mock.Mock(return_value={})), (gustos, "anotar_cuenta", mock.Mock()),
                                  (oidas.sistema, "carpetas", lambda: {"Descargas": self.d}), (catalogo, "conectada", lambda: False),
                                  (catalogo, "_con_cuenta", mock.Mock(side_effect=AssertionError("no hace falta ninguna cuenta")))):
             parche = mock.patch.object(modulo, que, con)
@@ -108,7 +108,7 @@ class LoQueOye(ConHistorial):
     def test_arma_la_lista_por_generos_sin_ninguna_cuenta(self):
         self.carpeta()
         r = self.pide("armar_lista", lista="Por género", cuantas=1, grupos=[{"nombre": "vallenato", "artistas": ["diomedes"]}, {"nombre": "reguetón", "artistas": ["Feid"]}, {"nombre": "rap", "artistas": ["Nadie"]}])
-        self.assertIn("Nuclear", r)
+        self.assertIn("reproductor", r)
         self.assertIn("2 canciones. vallenato: 1", r)
         self.assertIn("rap: 0", r)
         self.assertEqual([t[0] for t in catalogo.copiada("por genero")["temas"]], ["vallxxxxxxx", "lunaxxxxxxx"])
@@ -143,7 +143,7 @@ class ListasSinCuenta(ConHistorial):
         return [t[0] for t in catalogo.copiada(lista)["temas"]]
 
     def test_crea_agrega_y_quita(self):
-        self.assertIn("Nuclear", h.guardar_musica("crear_lista", ["luna", "sol"], "Fiesta"))
+        self.assertIn("reproductor", h.guardar_musica("crear_lista", ["luna", "sol"], "Fiesta"))
         h.guardar_musica("agregar_a_lista", ["mar"], "fiesta")
         self.assertIn("Quitaste", h.guardar_musica("quitar_de_lista", ["sol"], "fiesta"))
         self.assertEqual(self.ids("fiesta"), ["luna", "mar"])
@@ -152,8 +152,8 @@ class ListasSinCuenta(ConHistorial):
             h.guardar_musica("agregar_a_lista", ["mar"], "Estudio")
 
     def test_la_que_armo_en_nuclear_tambien_vale(self):
-        catalogo._en_nuclear.return_value = {"Del gym": "7"}
-        with mock.patch.object(catalogo.NUCLEAR, "copiar_lista") as copiar:
+        catalogo._en_el_reproductor.return_value = {"Del gym": "7"}
+        with mock.patch.object(catalogo.MUSICA, "copiar_lista") as copiar:
             self.assertIn("Del gym", h.guardar_musica("agregar_a_lista", ["mar"], "del gym"))
         self.assertEqual((copiar.call_args.args[0], [t["source"]["id"] for t in copiar.call_args.args[1]]), ("Del gym", ["mar"]))
         with self.assertRaisesRegex(Rechazada, "Ya tiene una lista"):

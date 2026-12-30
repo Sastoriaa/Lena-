@@ -2,14 +2,14 @@ import { crearPersonaje } from "./personaje.js";
 
 const $ = (id) => document.getElementById(id);
 const ACCIONES = {
-  poner_musica: "Poner música", reconocer_cancion: "Reconocer la canción", reconocer_voz: "Reconocer tu voz", estado_pc: "Consultar el estado del PC", buscar_archivos: "Buscar archivos",
+  poner_musica: "Poner música", reconocer_cancion: "Reconocer la canción", reconocer_voz: "Reconocer tu voz", estado_pc: "Consultar el estado del PC", memoria_ram: "Cuidar la memoria del PC", buscar_archivos: "Buscar archivos",
   listar_carpeta: "Ver una carpeta", leer_archivo: "Leer un archivo",
   abrir_aplicacion: "Abrir un programa", abrir_web: "Abrir una página", abrir_archivo: "Abrir un archivo",
   escribir_archivo: "Guardar un archivo", mover_archivo: "Mover un archivo",
   archivos_seleccionados: "Ver qué archivos marcaste", mover_varios: "Mover archivos", comprimir: "Comprimir archivos",
   descomprimir: "Descomprimir", convertir_a_pdf: "Pasar a PDF", guardar_captura: "Guardar una captura", pegar_archivos: "Pegar archivos",
   enviar_a_papelera: "Enviar a la papelera", controlar_sonido: "Controlar el sonido",
-  ajustar_volumen: "Cambiar el volumen", ventanas_abiertas: "Ver qué está abierto",
+  ajustar_volumen: "Cambiar el volumen", volumen_musica: "Cambiar el volumen de la música", ventanas_abiertas: "Ver qué está abierto",
   controlar_ventana: "Manejar una ventana", ver_pantalla: "Mirar tu pantalla",
   leer_portapapeles: "Leer lo que copiaste", leer_seleccion: "Leer lo que marcaste", navegador: "Mirar tu navegador", copiar_texto: "Copiar un texto", escribir_texto: "Escribir por ti", usar_raton: "Usar el mouse", atajo_teclado: "Pulsar un atajo",
   abrir_configuracion: "Abrir la configuración", energia: "Energía del PC",
@@ -168,7 +168,9 @@ function actualizar() {
   $("salir-telegram").hidden = !t.conectado;
   $("a-dictar-campo").hidden = $("a-dictar-nota").hidden = !s.puede_dictar;
   const d = s.tocadiscos;
-  $("a-disco-nota").textContent = !d.hace_falta && !d.entrando ? "La música suena en Nuclear, por detrás y sin anuncios. Tus listas y tus me gusta están en este PC: no hace falta ninguna cuenta."
+  $("a-disco-nota").textContent = !d.hace_falta && d.donde === "Pear" ? (d.suya ? "La música suena en Pear, por detrás y con tu cuenta de YouTube Music: tus listas y tus me gusta son los de siempre."
+      : "La música suena en Pear, por detrás. Falta que entres a tu cuenta para usar tu Premium: dile a Lena «abre Pear» y entra ahí. La contraseña la escribes en la página de Google; Lena no la ve.")
+    : !d.hace_falta && !d.entrando ? "La música suena en Nuclear, por detrás y sin anuncios. Tus listas y tus me gusta están en este PC: no hace falta ninguna cuenta."
     : !d.puede ? "Para poner música falta instalar Zen."
     : d.entrando ? "Entra a tu cuenta en la ventana de Zen que se abrió. Cuando termines se cierra sola."
     : d.cuenta ? "La música suena por detrás, con tu cuenta, sin abrir ventanas ni pestañas. También puede dar me gusta, armar tus listas y ver qué has oído."

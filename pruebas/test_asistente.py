@@ -32,6 +32,9 @@ from starlette.websockets import WebSocketDisconnect
 import ytmusicapi
 
 import comun  # primero: elige la carpeta de este sistema
+import pear
+
+pear.EXE = pear.EXE.with_name("ninguno.exe")  # que las pruebas no toquen el suyo: antes de que se escoja el reproductor
 import animos
 import apuntes
 import asiento
@@ -4043,7 +4046,8 @@ class Bordes(unittest.TestCase):
 
     def test_reconoce_los_juegos_y_la_pantalla_completa(self):
         with mock.patch.object(bordes, "_conocidos", return_value={r"c:\riot games\lol.exe"}):
-            for ruta, espera in ((r"C:\Riot Games\LoL.exe", True), (r"C:\Steam\steamapps\common\X\x.exe", True), (r"C:\Zen\zen.exe", False)):
+            for ruta, espera in ((r"C:\Riot Games\LoL.exe", True), (r"C:\Steam\steamapps\common\X\x.exe", True), (r"C:\Zen\zen.exe", False),
+                                 (r"C:\Steam\steamapps\common\wallpaper_engine\bin\ui32.exe", False)):
                 self.assertIs(bordes._es_juego(ruta), espera, ruta)
         # Una ventana del tamaño de la pantalla, pero invisible y sin quitarle el teclado a nadie.
         codigo = """
@@ -4069,7 +4073,7 @@ for delante in (casi, entera, casi):
         self.assertEqual(r.stdout.splitlines(), ["True False", "True False True "], r.stderr)
 
     def test_convive_con_norbanner(self):
-        """La barra y el escritorio de Norbanner miden toda la pantalla, pero no son un juego: ella sigue a la vista, detrás solo de su menú."""
+        """La barra y el escritorio de Norbanner miden toda la pantalla, pero no son un juego: ella sigue a la vista, y siempre detrás de sus paneles."""
         codigo = """
 import sys; sys.path.insert(0, ".")
 import lena, bordes
@@ -4079,17 +4083,17 @@ app = QApplication([])
 capa = QWidget(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint | Qt.WindowTransparentForInput | Qt.WindowDoesNotAcceptFocus)
 capa.setWindowOpacity(0); capa.setAttribute(Qt.WA_ShowWithoutActivating); capa.setGeometry(app.primaryScreen().geometry()); capa.show(); app.processEvents()
 suya, clase, ruta = int(capa.winId()), bordes._clase, bordes._ruta
-print(bordes.manda(suya), bordes.debajo(suya, 500, 500), bordes.panel(suya))
-bordes._clase = lambda v: bordes.CAPA if v == suya else clase(v)
+print(bordes.manda(suya), bordes.debajo(suya, 500, 500), bordes.capa() == suya)
+bordes._clase = lambda v: bordes.CAPA if v == suya else "otra" if clase(v) == bordes.CAPA else clase(v)  # la de verdad puede estar abierta
 bordes._ruta = lambda v: "C:/x/norbanner.exe".replace("/", chr(92)) if v == suya else ruta(v)
-print(bordes.manda(suya), bordes.debajo(suya, 500, 500), bordes.panel(suya))
+print(bordes.manda(suya), bordes.debajo(suya, 500, 500), bordes.capa() == suya)
 v = lena.Ventana(); v.reloj.stop(); v.show(); app.processEvents()
 def delante_de(a, b):
     orden = []
     bordes.user32.EnumWindows(bordes.VISITA(lambda w, _: orden.append(w) or True), 0)
     return orden.index(a) < orden.index(b)
 yo = int(v.winId())
-v.cuerpo.apartar(False); print(delante_de(yo, suya), end=" ")
+v.cuerpo.apartar(False); print(delante_de(suya, yo), end=" ")
 lena.frente = lambda: suya
 v.colocar(); print(delante_de(suya, yo), bool(bordes._estilo(yo) & 8))
 v.area = QRect(0, 0, 1920, 1080); v.casa = QPoint(1464, 320); v.move(v.casa); v.resize(440, 760)
@@ -4099,6 +4103,30 @@ v.acomodar(QRect(0, 0, 1920, 1080)); print(v.casa.toTuple())
         r = subprocess.run([sys.executable, "-X", "utf8", "-c", codigo], capture_output=True, text=True, encoding="utf-8",
                            timeout=60, cwd=Path(__file__).parent.parent)
         self.assertEqual(r.stdout.splitlines(), ["True True False", "False False True", "True True True", "(1454, 310) (1454, 310) (1464, 320)"], r.stderr)
+
+    def test_vuelve_si_se_cae_el_dibujo(self):
+        codigo = """
+import sys; sys.path.insert(0, ".")
+import os, signal, lena
+from PySide6.QtCore import QTimer, QUrl
+from PySide6.QtWidgets import QApplication
+app = QApplication([]); v = lena.Ventana(); v.reloj.stop(); v.move(9000, 9000)
+lena.Pagina.acceptNavigationRequest = lambda *a: True
+cargas = []
+def cargo(bien):
+    cargas.append(bien)
+    if len(cargas) == 1:
+        os.kill(v.page().renderProcessPid(), signal.SIGTERM)
+    elif bien:
+        v.page().runJavaScript("document.title", lambda t: (print(t), app.quit()))
+v.loadFinished.connect(cargo)
+v.load(QUrl("data:text/html,<title>aqui</title>")); v.show()
+QTimer.singleShot(20000, app.quit)
+app.exec()
+"""
+        r = subprocess.run([sys.executable, "-X", "utf8", "-c", codigo], capture_output=True, text=True, encoding="utf-8",
+                           timeout=60, cwd=Path(__file__).parent.parent)
+        self.assertEqual(r.stdout.split(), ["aqui"], r.stderr)
 
     def test_la_pagina_dice_donde_atravesarla(self):
         """Lo transparente deja pasar los clics, y ella los recibe; pero no los que da con el mouse."""

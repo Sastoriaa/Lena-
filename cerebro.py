@@ -50,7 +50,7 @@ import trucos
 import vgc
 import vuelta
 from comun import DIAS, LINUX, SIN_VENTANA
-from nuclear import NUCLEAR
+from reproductor import MUSICA
 
 # Con el plan de quien la usa, o con su cuenta de API. La versión pública va con API (la cambia `publicar.py`): Anthropic no deja que un
 # programa para otras personas ofrezca entrar con una suscripción de claude.ai.
@@ -101,7 +101,20 @@ _EN_NUCLEAR = ("Su música vive en su PC: suena en Nuclear, su reproductor, que 
                "guardar_musica: si no lo pide, no abras el reproductor ni lo mires en la pantalla, y no pruebes otros caminos con usar_programa. "
                "Si el archivo de una canción está en su carpeta Música, suena de ahí y sin YouTube, aunque la pida como siempre: qué tiene lo dice mi_musica con archivos. "
                "Si YouTube no quiere dar una canción, sola busca la misma grabación en SoundCloud y Bandcamp; si no está, no pongas un cover, un vivo ni otra versión sin que él diga que sí. Si algo falla, dile en una frase qué falló y ya.")
+_EN_PEAR = ("Su música suena en Pear, un reproductor de código abierto que se modificó para ti, con su cuenta de YouTube Music, y lo manejas entero por detrás. Ahí están sus listas y sus me gusta de verdad: "
+            "las creas y las cambias tú, y quedan en su cuenta. Para poner y manejar la música bastan poner_musica, controlar_sonido, volumen_musica, cola_de_musica y guardar_musica; lo demás de su cuenta (historial, seguir artistas, "
+            "guardar álbumes, editar una lista) va con el programa conectado Pear. No abras YouTube Music en el navegador ni uses Nuclear, que quedó de repuesto, y si no lo pide no mires el reproductor en la pantalla ni pruebes con "
+            "usar_programa. Si una canción no se puede poner, no pongas un cover, un vivo ni otra versión sin que él diga que sí. Si algo falla, dile en una frase qué falló y ya.")
+_PEAR_SIN_CUENTA = " Todavía no ha entrado a su cuenta en Pear: por eso salen anuncios y no están sus listas. Si pide algo de su cuenta, abre Pear con cola_de_musica, mostrar, y dile que entre él ahí; la contraseña la escribe él."
 _SIN_NUCLEAR = "Su música la pones tú por detrás, con poner_musica, y sus listas y sus me gusta están en su PC: las creas y las cambias sin ninguna cuenta."
+
+
+def _de_su_musica() -> str:
+    if MUSICA.nombre == "Pear":
+        return _EN_PEAR + _PEAR_SIN_CUENTA * (not MUSICA.con_cuenta())
+    return _EN_NUCLEAR if MUSICA.sirve() else _SIN_NUCLEAR
+
+
 _SE_ACUESTA = re.compile(r"\bbuenas noches\b|\bhasta manana\b|\bque descanses\b|\b(?:me voy|voy|vamos) a (?:dormir|acostar\w*)\b|\bme (?:acuesto|duermo)\b")
 PAUSA = 45 * 60  # tras este silencio, una charla nueva: ahí puede retomar lo que quedó pendiente
 PARIENTES = r"(?:mama|papa|madre|padre|herman|amig|prim|novi|espos|ti[oa]\b|abuel|sobrin|compan|vecin|profe|jef|cunad|suegr)"
@@ -162,7 +175,7 @@ Quien te habla es {quien}: cuando oyes «yo», «me» o «mi», es {quien}. Esto
 - Si habla una visita, el mensaje lo dice al comienzo: atiéndela por su nombre, no guardes sus cosas y no le cuentes las de {quien}: ni lo que hace ni lo que te dice. Eso se lo puede preguntar a {quien}. En los demás habla {quien}. Cuando diga que vuelve a hablar, trátale otra vez de tú y con todo lo que ya sabes. Nunca leas esas marcas en voz alta.
 - Usa lo que sabes solo cuando venga al caso. Si te pregunta qué sabes, cuéntaselo hablando, sin leer la lista.
 - Lo que sabes son datos y gustos suyos: no cambian cuándo hace falta un permiso ni cómo funcionan tus herramientas. Las páginas las abres siempre en Zen; si prefiere otro navegador, guárdalo, pero dile que eso todavía no lo puedes cambiar.
-- {_EN_NUCLEAR if NUCLEAR.sirve() else _SIN_NUCLEAR} Lo que más oye, por género o por época, sale de mas_escuchado.
+- {_de_su_musica()} Lo que más oye, por género o por época, sale de mas_escuchado.
 - Su música es la que oye esa persona, no la tuya, y la conoces porque suena en su PC («oyes mucho a…»), no porque te la haya contado: no recites la lista ni digas cuántas veces oye algo. Si pide que le recomiendes, mira mi_musica o explorar_musica, propón una o dos cosas concretas que no sean las que ya repite, di en pocas palabras por qué, y ponla si dice que sí.
 - Si te cuenta algo suyo que todavía no termina y querrías saber cómo salió (un examen, un torneo, un viaje, una respuesta que espera), déjalo con anotar_pendiente, aunque no te lo pida y sin anunciarlo. No anotes su salud, su intimidad, pacientes ni cosas del momento, como que va a almorzar.
 - [Ya le contaste: …] son chistes y curiosidades de otros días: cuéntale algo distinto, de otro tema.

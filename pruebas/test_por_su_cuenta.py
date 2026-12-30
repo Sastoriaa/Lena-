@@ -22,6 +22,7 @@ import encargos
 import fallos
 import herramientas as h
 import ligera
+import ram
 import mesas
 import oido
 import peso
@@ -302,13 +303,79 @@ class Mesas(unittest.TestCase):
         self.assertEqual(atajos.buscar("guarda lo que tengo abierto como rotación"), ("mesa", {"accion": "guardar", "nombre": "rotacion"}))
 
 
+def _falso(pid, nombre, padre=1, ruta="", escribe=(0, 0), mb=500):
+    p = mock.Mock(pid=pid, info={"name": nombre, "exe": ruta or f"C:/Programas/{nombre}", "ppid": padre})
+    p.memory_full_info.return_value = mock.Mock(uss=mb * ram.MB)
+    p.io_counters.side_effect = [mock.Mock(write_bytes=e) for e in escribe]
+    return p
+
+
+class Ram(unittest.TestCase):
+    def setUp(self):
+        self.carpeta = tempfile.TemporaryDirectory()
+        self.addCleanup(self.carpeta.cleanup)
+        self.hay = [_falso(10, "Ankama Launcher 2.exe"), _falso(11, "steam.exe"), _falso(12, "zen.exe")]
+        self.cerrados = []
+        for que in (mock.patch.object(ram, "ARCHIVO", Path(self.carpeta.name, "ram.json")), mock.patch.object(ram, "_todos", lambda: self.hay), mock.patch.object(ram, "frente", lambda: 0),
+                    mock.patch.object(ram.time, "sleep"), mock.patch.object(ram, "_cerrar", lambda n, t: self.cerrados.append(n) or True)):
+            que.start()
+            self.addCleanup(que.stop)
+
+    def test_cierra_solo_lanzadores_sin_usar(self):
+        self.assertIn("Ankama Launcher: cerrado.", ram.memoria_ram("liberar", []))
+        self.assertEqual(self.cerrados, ["Ankama Launcher", "Steam"])  # Zen no
+
+    def test_no_cierra_lo_que_se_esta_usando(self):
+        juego = _falso(20, "javaw.exe", 1, "C:/Users/x/AppData/Local/Ankama/Dofus/javaw.exe")
+        self.hay[1] = _falso(11, "steam.exe", escribe=(0, 90 * ram.MB))
+        self.hay += [juego, _falso(21, "wallpaper64.exe", 1, "C:/Steam/steamapps/common/wallpaper_engine/wallpaper64.exe")]
+        dice = ram.memoria_ram("liberar", [])
+        self.assertIn("tiene un juego abierto", dice)
+        self.assertIn("está descargando", dice)
+        self.assertEqual(self.cerrados, [])
+        self.assertIn("no lo cerré", ram.memoria_ram("liberar", ["ankama"]))  # ni aunque lo nombre
+
+    def test_un_hijo_desconocido_es_un_juego(self):
+        self.hay.append(_falso(30, "juego.exe", 11, "D:/otra/juego.exe"))
+        ram.memoria_ram("liberar", [])
+        self.assertEqual(self.cerrados, ["Ankama Launcher"])
+
+    def test_aprende_que_no_tocar(self):
+        ram.memoria_ram("no_tocar", ["steam"])
+        ram.memoria_ram("liberar", [])
+        self.assertEqual(self.cerrados, ["Ankama Launcher"])
+        self.assertIn("nada en especial", ram.memoria_ram("si_tocar", ["Steam"]))
+        with self.assertRaises(ram.Rechazada):
+            ram.memoria_ram("no_tocar", ["word"])
+
+    def test_a_los_demas_se_lo_pide(self):
+        with mock.patch.object(ram.ventanas, "listar", return_value=[(5, "Tesis - Word", "WINWORD.EXE"), (6, "Zen", "zen.exe")]), \
+                mock.patch.object(ram.ventanas, "cerrar") as cerrar, mock.patch.object(ram.ventanas, "abierta", return_value=False):
+            self.assertIn("word: cerrado.", ram.memoria_ram("liberar", ["word"]))
+        cerrar.assert_called_once_with(5)
+
+    def test_ofrece_reiniciar_zen_una_vez_al_dia(self):
+        v = ram.Vigia()
+        with mock.patch.object(ram, "graficos_de_zen", return_value=1200.0):
+            self.assertEqual([v.mirar(t) for t in (100, 110, 161, 222)], [0, 0, 0, 1200])
+            v.ofrecido()
+            self.assertEqual(v.mirar(400), 0)
+
+    def test_no_reinicia_zen_si_se_pierde_algo(self):
+        for hay in ([], [(1, "x — Navegación privada de Zen", "zen.exe")], [(1, "a", "zen.exe"), (2, "b", "zen.exe")]):
+            with mock.patch.object(ram.ventanas, "listar", return_value=hay), mock.patch.object(ram.ventanas, "cerrar") as cerrar, self.assertRaises(ram.Rechazada):
+                ram.memoria_ram("reiniciar_zen", [])
+            cerrar.assert_not_called()
+
+
 class Ligera(unittest.TestCase):
     def test_solo_cuando_de_verdad_esta_jugando(self):
         o = mock.Mock(descansar=lambda: False, puede_soltar=lambda: True)
         d = ligera.Dieta(o)
         juega = [False]
         with mock.patch.object(ligera, "frente", lambda: 1), mock.patch.object(ligera.bordes, "juego", lambda v: juega[0]), \
-                mock.patch.multiple(peso, soltar=mock.DEFAULT, despacio=mock.DEFAULT) as p, mock.patch.object(ligera.natural, "descansar"):
+                mock.patch.multiple(peso, soltar=mock.DEFAULT, despacio=mock.DEFAULT) as p, mock.patch.object(ligera.natural, "descansar"), \
+                mock.patch.object(ligera.psutil, "virtual_memory", return_value=mock.Mock(percent=50)):
             juega[0] = True
             for t in (0, 10, 19):
                 d.mirar("", 1000 + t)
@@ -326,6 +393,28 @@ class Ligera(unittest.TestCase):
             self.assertTrue(d.puesta)
             d.mirar("", 1161)
             self.assertFalse(d.puesta)
+            o.aligerar.assert_called_with(False)
+
+    def test_con_la_memoria_llena_suelta_lo_suyo(self):
+        o = mock.Mock(descansar=lambda: False, puede_soltar=lambda: True)
+        d, uso = ligera.Dieta(o), mock.Mock(percent=90)
+        with mock.patch.object(ligera, "frente", lambda: 0), mock.patch.object(ligera.natural, "descansar"), mock.patch.object(ligera.psutil, "virtual_memory", return_value=uso), \
+                mock.patch.multiple(peso, soltar=mock.DEFAULT, despacio=mock.DEFAULT) as p:
+            d.mirar("", 1000)
+            self.assertFalse(d.apretada)  # un pico no cuenta
+            d.mirar("", 1031)
+            o.aligerar.assert_called_once_with(True)
+            p["despacio"].assert_not_called()  # el procesador solo se cede a un juego
+            uso.percent = 80
+            d.mirar("", 1100)
+            d.mirar("", 2000)
+            self.assertTrue(d.apretada)
+            d.poner(True)
+            d.poner(False)
+            o.aligerar.assert_called_with(True)  # dejó de jugar, pero sigue llena
+            uso.percent = 60
+            d.mirar("", 2100)
+            d.mirar("", 2401)
             o.aligerar.assert_called_with(False)
 
     def test_el_oido_suelta_el_modelo_y_lo_vuelve_a_cargar(self):

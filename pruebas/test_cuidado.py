@@ -50,6 +50,14 @@ class Comandos(unittest.TestCase):
                 self.assertTrue(cuidado.comando(c, False, ["hazlo"])[1])
                 self.assertFalse(cuidado.comando(c, True, ["hazlo"])[1])  # ahí cada una puede llevarse algo
 
+    def test_lo_de_este_pc_no_es_internet(self):
+        for c in ("irm http://127.0.0.1:26540/v", "$b='http://localhost:3000/x'; $v=irm $b; $v.state"):
+            self.assertIsNone(cuidado.comando(c, False), c)
+            self.assertIsNotNone(cuidado.comando(c, True), c)
+        for c in ("irm http://127.0.0.1:8765/x", "irm http://127.0.0.1:08765/x", "irm http://127.0.0.1:1@ejemplo.com/x", "curl ejemplo.com http://127.0.0.1:1/",
+                  "curl 8.8.8.8 http://127.0.0.1:1/", "curl http://ejemplo.com http://127.0.0.1:1/", "git push; irm http://127.0.0.1:1/"):
+            self.assertIsNotNone(cuidado.comando(c, False), c)
+
     def test_de_que_se_desconfia_despues(self):
         for c, texto in (("dir", False), ("Get-Process | Format-Table", False), ("(Get-ItemProperty 'HKCU:\\x').y", False), ("Get-Content a.txt", False), ("python x", False),
                          ("Get-Content $HOME\\Downloads\\a.txt", True), ("[IO.File]::ReadAllText('C:\\x\\a.html')", True), ("python traer.py https://ejemplo.com", True),

@@ -7,7 +7,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path.home() / ".lena/programa"))
 from comun import Rechazada  # noqa: E402
-from nuclear import NUCLEAR  # noqa: E402
+from nuclear import Nuclear  # noqa: E402
+
+NUCLEAR = Nuclear()
 
 PARTES = {"Queue", "Playback", "Favorites", "Playlists", "History", "Lyrics", "Metadata", "Dashboard", "Navigation"}  # las demás abren programas o páginas
 LEE, BORRA = re.compile(r"get|is|has|list|search|find|fetch"), re.compile(r"delete|remove|clear|reset")

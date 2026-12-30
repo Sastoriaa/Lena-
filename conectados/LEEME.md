@@ -40,7 +40,8 @@ Los que no tienen instalador se descomprimen en `%USERPROFILE%\.lena\programas\<
 | [mpv](https://github.com/mpv-player/mpv) | Películas | GPL 2 o posterior |
 | [Subliminal](https://github.com/Diaoul/subliminal) y [ffsubsync](https://github.com/smacke/ffsubsync) | Buscar subtítulos y cuadrarlos | MIT |
 | [LiveCaptions Translator](https://github.com/SakiRinn/LiveCaptions-Translator) | Traducir en vivo lo que suena | Apache 2.0 |
-| [Nuclear](https://github.com/NuclearPlayer/nuclear) | Donde suena la música. Su complemento está en `nuclear-lena/` | AGPL 3 |
+| [Pear Desktop](https://github.com/pear-devs/pear-desktop) | Donde suena la música, con su cuenta. Los cambios que se le hicieron están en `pear-lena/` | MIT |
+| [Nuclear](https://github.com/NuclearPlayer/nuclear) | Donde suena la música si no está Pear. Su complemento está en `nuclear-lena/` | AGPL 3 |
 
 `audiolibros` usa FFmpeg y la voz de Lena, sin otro programa. `estudio` junta lo que ya hay: resume con Claude, graba con `audiolibros` y traduce con PDFMathTranslate si está instalado.
 

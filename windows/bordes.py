@@ -103,8 +103,14 @@ def _conocidos() -> set[str]:
     return _juegos[1]
 
 
+# Steam también trae programas, y Windows a veces los anota como juegos. El del fondo animado, además, siempre está abierto.
+_NO_SON_JUEGOS = ("\\wallpaper_engine\\", "\\vroid studio\\", "\\blender\\", "\\krita\\", "\\obs studio\\", "\\rpgxp\\")
+
+
 def _es_juego(ruta: str) -> bool:
     ruta = ruta.lower()
+    if any(p in ruta for p in _NO_SON_JUEGOS):
+        return False
     return "\\steamapps\\common\\" in ruta or ruta in _conocidos()
 
 
@@ -149,9 +155,17 @@ def _clase(ventana: int) -> str:
     return clase.value
 
 
-def panel(ventana: int) -> bool:
-    """El menú o los paneles de Norbanner, abiertos: van por encima de todo, también de ella."""
-    return _clase(ventana) == CAPA and bool(_estilo(ventana) & SIEMPRE_ENCIMA)
+def capa() -> int:
+    """La barra de Norbanner, con su menú y sus paneles: van por encima de todo, también de ella. 0 si no está."""
+    ultima = 0
+
+    def visitar(ventana, _):
+        nonlocal ultima
+        if _clase(ventana) == CAPA and _estilo(ventana) & SIEMPRE_ENCIMA and user32.IsWindowVisible(ventana):
+            ultima = ventana  # con varias pantallas hay una en cada una: queda la de más abajo
+        return True
+    user32.EnumWindows(VISITA(visitar), 0)
+    return ultima
 
 
 def util(ventana: int, escala: float = 1) -> tuple[float, float, float, float]:

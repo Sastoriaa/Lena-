@@ -1,6 +1,6 @@
 {"nombre": "Nuclear", "para": "lo que cola_de_musica no hace con el reproductor: cuánto y qué ha oído, favoritos, novedades y sus páginas. No es para poner música ni manejarla", "tipo": "ordenes",
- "necesita": ["{programas}/Nuclear/nuclear-music-player.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/resto.py"], "segundos": 60, "internet": true, "ajeno": true, "privado": false,
- "libres": ["que_sabe", "como", "mirar", "cambiar"], "leen": ["mirar"],
+ "necesita": ["{programas}/Nuclear/nuclear-music-player.exe"], "sobra_con": ["{programas}/Pear/Pear.exe"], "comando": ["{python}", "-X", "utf8", "{aqui}/resto.py"], "segundos": 60, "internet": true, "ajeno": true, "privado": false,
+ "ayuda": ["que_sabe", "como"], "libres": ["que_sabe", "como", "mirar", "cambiar"], "leen": ["mirar"],
  "consejo": "Primero que_sabe con una parte, luego como con el método, y ahí mirar o cambiar. «¿Qué he oído este mes?» es History.getSummary con {\"period\": \"month\"}.",
  "acciones": {
   "que_sabe": {"dice": "Los métodos de una parte", "orden": ["que", "{parte}"], "datos": {"parte": {"tipo": "opcion", "entre": ["Queue", "Playback", "Favorites", "Playlists", "History", "Lyrics", "Metadata", "Dashboard", "Navigation"]}}},

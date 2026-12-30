@@ -17,8 +17,8 @@ from functools import lru_cache
 
 import gustos
 from comun import DATOS, Rechazada, escribir_json, leer_json, normalizar
-import nuclear
-from nuclear import NUCLEAR, pista
+from nuclear import pista
+from reproductor import MUSICA
 from tocadiscos import TOCADISCOS
 
 PAIS = "CO"
@@ -59,11 +59,11 @@ def _en_su_pagina():
 def _con_cuenta():
     if not conectada():
         raise Rechazada(SIN_CUENTA)
-    return _en_su_pagina()
+    return MUSICA.biblioteca() if MUSICA.con_cuenta() else _en_su_pagina()
 
 
 def conectada() -> bool:
-    return TOCADISCOS.con_cuenta()
+    return MUSICA.con_cuenta() or TOCADISCOS.con_cuenta()
 
 
 def _pedir(funcion, *a, **k):
@@ -121,7 +121,7 @@ _duran: dict[str, int] = {}  # cuántos segundos duran las que se han buscado
 
 
 def _copia() -> dict:
-    """{"fecha", "listas": [{"nombre", "id", "temas", "pasados"}]}. Sin `id`, la lista es solo de Lena. `pasados`: los que ya están en Nuclear."""
+    """{"fecha", "listas": [{"nombre", "id", "temas", "pasados"}]}. Sin `id`, la lista es solo de Lena. `pasados`: los que ya están en su reproductor."""
     return leer_json(LISTAS, {"fecha": "", "listas": []})
 
 
@@ -182,19 +182,19 @@ def copiar_listas() -> None:
             suyas, quitadas, hay = era.get("puestas", []), set(era.get("quitadas", [])), {p["source"]["id"] for p in t}
             nuevas.append({"nombre": n, "id": i, "temas": [x for x in map(_resumida, t) if x[0] not in quitadas] + [x for x in era.get("temas", []) if x[0] in suyas and x[0] not in hay],
                            "pasados": era.get("pasados", []), "puestas": suyas, "quitadas": sorted(quitadas)})  # lo que cambió con Lena no está en la cuenta
-        escribir_json(LISTAS, {"fecha": str(date.today()), "listas": nuevas + [x for x in d["listas"] if not x["id"]]})
+        escribir_json(LISTAS, {"fecha": str(date.today()), "listas": nuevas + [x for x in d["listas"] if not x["id"] and not {t[0] for t in x["temas"]} <= {t[0] for n in nuevas if n["nombre"] == x["nombre"] for t in n["temas"]}]})
     pasar_listas()
 
 
 def pasar_listas() -> None:
-    """Deja en Nuclear lo que haya cambiado en ellas, si está abierto."""
-    if not NUCLEAR.abierto():
+    """Deja en su reproductor lo que haya cambiado en ellas, si está abierto."""
+    if not MUSICA.guarda_listas():
         return
     try:
         for x in _copia()["listas"]:
             ids = [t[0] for t in x["temas"]]
             if ids and ids != x["pasados"]:
-                NUCLEAR.copiar_lista(x["nombre"], [pista(*t) for t in x["temas"]], x["pasados"])
+                MUSICA.copiar_lista(x["nombre"], [pista(*t) for t in x["temas"]], x["pasados"])
                 with _candado:
                     d = _copia()
                     for otra in d["listas"]:
@@ -202,7 +202,7 @@ def pasar_listas() -> None:
                             otra["pasados"] = ids
                     escribir_json(LISTAS, d)
     except Rechazada as e:
-        logging.warning("Al pasar sus listas a Nuclear: %s", e)
+        logging.warning("Al pasar sus listas a %s: %s", MUSICA.nombre, e)
 
 
 def olvidar_listas() -> None:
@@ -338,7 +338,7 @@ def _ambiente(que: str) -> str | None:
 
 
 def parecidas(p: dict) -> list[dict]:
-    """Lo que YouTube Music pondría después de esa canción. Si la agregó él en Nuclear, primero hay que encontrarla."""
+    """Lo que YouTube Music pondría después de esa canción. Si la agregó él en el reproductor, primero hay que encontrarla."""
     de = p.get("source", {})
     id_ = de["id"] if de.get("provider") == "youtube" else cancion(f"{p['title']} {p['artists'][0]['name']}")["videoId"]
     return [x for x in _pistas(_pedir(_abierto().get_watch_playlist, videoId=id_, radio=True, limit=40)["tracks"]) if x["source"]["id"] != id_]
@@ -350,14 +350,14 @@ def _de_la_copia(x: dict, que: str) -> tuple[str, str, str, list[dict]]:
 
 
 def _armada_alla(que: str) -> tuple[str, list[dict]] | None:
-    """(nombre, canciones revueltas) de una lista que hizo él mismo en Nuclear."""
-    if not nuclear.se_puede():
+    """(nombre, canciones revueltas) de una lista que hizo él mismo en el reproductor."""
+    if not MUSICA.sirve():
         return None
-    NUCLEAR.abrir()  # ahí va a sonar de todos modos
-    listas, parecido = _en_nuclear(), lambda n: SequenceMatcher(None, normalizar(que), normalizar(n)).ratio()
+    MUSICA.abrir()  # ahí va a sonar de todos modos
+    listas, parecido = _en_el_reproductor(), lambda n: SequenceMatcher(None, normalizar(que), normalizar(n)).ratio()
     if not (cual := max((n for n in listas if parecido(n) >= 0.75), key=parecido, default="")):
         return None
-    temas = [i["track"] for i in (NUCLEAR.pedir("Playlists.getPlaylist", 30, id=listas[cual]) or {}).get("items", [])]
+    temas = [i["track"] for i in (MUSICA.pedir("Playlists.getPlaylist", 30, id=listas[cual]) or {}).get("items", [])]
     return (cual, random.sample(temas, len(temas))) if temas else None
 
 
@@ -446,10 +446,10 @@ def explorar(que: str, sobre: str) -> str:
 
 # ---------- Su biblioteca ----------
 
-def _en_nuclear() -> dict[str, str]:
+def _en_el_reproductor() -> dict[str, str]:
     """Las que tiene en el reproductor, también las que armó allá sin Lena: nombre e identificador."""
     try:
-        return {x["name"]: x["id"] for x in NUCLEAR.pedir("Playlists.getIndex") or []} if NUCLEAR.abierto() else {}
+        return {x["name"]: x["id"] for x in MUSICA.pedir("Playlists.getIndex") or []} if MUSICA.abierto() else {}
     except Rechazada:
         return {}
 
@@ -458,7 +458,7 @@ def biblioteca(que: str) -> str:
     """Sale de lo que está en su PC; de la cuenta, solo si no hay nada y entró a ella."""
     if que == "listas":
         cuantas = {x["nombre"]: len(x["temas"]) for x in _copia()["listas"] if x["temas"]}
-        r = [f"{n} ({c} canciones)" for n, c in cuantas.items()] + [n for n in _en_nuclear() if n not in cuantas]
+        r = [f"{n} ({c} canciones)" for n, c in cuantas.items()] + [n for n in _en_el_reproductor() if n not in cuantas]
         return json.dumps(r, ensure_ascii=False) if r else "Todavía no tiene listas. Se las puedes crear con guardar_musica."
     if que == "me_gusta" and (x := copiada("", ME_GUSTA)):
         return json.dumps([f"{t[1]} - {', '.join(t[2])}" for t in x["temas"][:60]], ensure_ascii=False)
@@ -471,14 +471,14 @@ def biblioteca(que: str) -> str:
 def nueva_lista(nombre: str, pistas: list[dict]) -> str:
     """En su reproductor y en su PC. No necesita ninguna cuenta."""
     nombre = " ".join(nombre.split())[:80]
-    if any(normalizar(nombre) == normalizar(n) for n in [*(x["nombre"] for x in _copia()["listas"] if x["temas"]), *_en_nuclear()]):
+    if any(normalizar(nombre) == normalizar(n) for n in [*(x["nombre"] for x in _copia()["listas"] if x["temas"]), *_en_el_reproductor()]):
         raise Rechazada(f"Ya tiene una lista que se llama «{nombre}». Agrégalas a esa, o usa otro nombre.")
     cambiar_copia("", nombre, pistas)
-    return f"Creaste la lista «{nombre}» en su reproductor, Nuclear, y ya la puede poner por su nombre."
+    return f"Creaste la lista «{nombre}» en su reproductor, y ya la puede poner por su nombre."
 
 
 def guardar(accion: str, canciones: list[str], lista: str, exacta: dict | None = None) -> str:
-    """Todo queda en su PC y en Nuclear. Con `exacta`, esa grabación, que es la que suena, y no otra que se llame igual."""
+    """Todo queda en su PC y en su reproductor. Con `exacta`, esa grabación, que es la que suena, y no otra que se llame igual."""
     temas = [{"videoId": exacta["source"]["id"], **exacta}] if exacta else [cancion(c) for c in dict.fromkeys(canciones)][:50]
     if not temas:
         raise Rechazada("Falta decir qué canción.")
@@ -492,13 +492,13 @@ def guardar(accion: str, canciones: list[str], lista: str, exacta: dict | None =
         if x := copiada(lista):
             cambiar_copia(x["id"], x["nombre"], pistas, quitar=quitar)
             return f"{'Quitaste de' if quitar else 'Agregaste a'} «{x['nombre']}»: {cuales}."
-        suya = next((n for n in _en_nuclear() if SequenceMatcher(None, normalizar(lista), normalizar(n)).ratio() >= 0.75), None)
+        suya = next((n for n in _en_el_reproductor() if SequenceMatcher(None, normalizar(lista), normalizar(n)).ratio() >= 0.75), None)
         if not suya or quitar:
             raise Rechazada(f"No encontré esa lista. Tiene: {biblioteca('listas')[:600]}")
-        NUCLEAR.copiar_lista(suya, pistas)
+        MUSICA.copiar_lista(suya, pistas)
         return f"Agregaste a «{suya}»: {cuales}."
     cambiar_copia(ME_GUSTA, "Me gusta", pistas, quitar=accion != "me_gusta", antes=True)
     return f"Hecho, {accion.replace('_', ' ')}: {cuales}."
 
 
-NUCLEAR.parecidas, NUCLEAR.completar, NUCLEAR.al_abrir = parecidas, completar, pasar_listas
+MUSICA.parecidas, MUSICA.completar, MUSICA.al_abrir = parecidas, completar, pasar_listas

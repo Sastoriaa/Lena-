@@ -49,6 +49,7 @@ import oidas
 import modos
 import juegos
 import pronuncia
+import ram
 import raton
 import reglas
 import sistema
@@ -79,9 +80,11 @@ from escritorio import (CONFIGURACION, MOSTRAR, abrir_configuracion, ajustar_vol
 from memoria import lo_dijo, recordar
 from mensajes import CUENTALO, buscar_contacto, es_el_mismo, guardar_contacto, ver_contactos
 from en_zen import navegador
+from ram import memoria_ram
 from raton import atajo_teclado, leer_seleccion, usar_raton
 from juegos import jugar
-from nuclear import NUCLEAR, pista
+from nuclear import pista
+from reproductor import MUSICA
 from repaso import anotar_repaso, que_repasar
 from cuidado import EJECUTABLES
 from sistema import ZEN, abrir, multimedia as _multimedia
@@ -259,9 +262,9 @@ def abrir_aplicacion(nombre: str) -> str:
         mejor = max(_apps, key=parecido, default=None)
     if not buscado or not mejor or parecido(mejor) < 0.75:
         raise Rechazada(f"No encontré una aplicación llamada «{nombre}».")
-    if mejor == "Nuclear" and NUCLEAR.sirve():  # puede estar abierto donde no se ve, y dos a la vez no caben
-        NUCLEAR.mostrar()
-        return "Abrí Nuclear."
+    if mejor in ("Nuclear", "Pear", "YouTube Music") and mejor.replace("YouTube Music", "Pear") == MUSICA.nombre and MUSICA.sirve():  # puede estar abierto donde no se ve, y dos a la vez no caben
+        MUSICA.mostrar()
+        return f"Abrí {MUSICA.nombre}."
     sistema.abrir_app(_apps[mejor])
     return f"Abrí {mejor}."
 
@@ -365,7 +368,7 @@ conectores.respaldar, conectores.anterior = _respaldar, _version_anterior
 conectores.delicado = lambda boton, dicho: normalizar(boton).strip() in ("", "sin nombre") or raton.por_que_preguntar([boton], dicho)
 conectores.de_fiar = lambda dato, dicho: _de_fiar(dato, dicho)
 conectores.ordeno, conectores.nombro = ordeno, menciono
-NUCLEAR.en_archivo = en_archivo.tiene
+MUSICA.en_archivo = en_archivo.tiene
 
 
 def mover_archivo(origen: str, destino: str) -> str:
@@ -507,7 +510,7 @@ def aprender_palabra(palabra: str, oiste: str = "") -> str:
 def poner_musica(busqueda: str, tipo: str = "cancion") -> str:
     if tipo == "cancion":
         titulo, artista, id_ = canciones.buscar(busqueda, la_que_sea=True)[0]
-        # La lista RDAMVM es la radio de la canción: al terminar sigue con parecidas. En Nuclear las agrega Lena.
+        # La lista RDAMVM es la radio de la canción: al terminar sigue con parecidas. En su reproductor las agrega Lena.
         falta = _sonar([pista(id_, titulo, [artista])], f"https://music.youtube.com/watch?v={id_}&list=RDAMVM{id_}", f"«{titulo}»")
         gustos.OYENTE.pidio(titulo, artista)
         vocabulario.aprender(titulo, *gustos.artistas(artista))
@@ -518,20 +521,20 @@ def poner_musica(busqueda: str, tipo: str = "cancion") -> str:
 
 
 def _sonar(temas: list[dict], url: str, que: str) -> str:
-    """En Nuclear, y solo ahí si lo tiene: el tocadiscos sin cuenta pone anuncios, y serían dos reproductores a la vez. Devuelve qué falta, si algo falta."""
+    """En su reproductor, y solo ahí si lo tiene: el tocadiscos sin cuenta pone anuncios, y serían dos reproductores a la vez. Devuelve qué falta, si algo falta."""
     gustos.OYENTE.pidio()
-    if not NUCLEAR.sirve():
+    if not MUSICA.sirve():
         _reproducir(url, que)
         return ""
     if not temas:
         raise Rechazada("Ahí no hay canciones que se puedan poner.")
-    otra = None if NUCLEAR.suena() else threading.Thread(target=_multimedia, args=("pausar",))  # lo que esté sonando en el PC, mientras carga
+    otra = None if MUSICA.suena() else threading.Thread(target=_multimedia, args=("pausar",))  # lo que esté sonando en el PC, mientras carga
     if otra:
         otra.start()
     try:
-        if NUCLEAR.poner(temas):
+        if MUSICA.poner(temas):
             return ""
-        if NUCLEAR.descansa():
+        if MUSICA.descansa():
             return " Pero todavía no suena: fallaron varias seguidas, casi siempre porque YouTube las está rechazando. La lista quedó puesta y se vuelve a probar sola, cada vez con más espera: díselo en una frase, y no la pongas otra vez."
         return " Todavía está cargando y suena sola en un momento: no la pongas otra vez ni busques otra forma."
     finally:
@@ -541,8 +544,8 @@ def _sonar(temas: list[dict], url: str, que: str) -> str:
 
 def _reproducir(url: str, que: str) -> None:
     """Suena por detrás, en el tocadiscos."""
-    NUCLEAR.mandar("pausar")
-    NUCLEAR.ultimo = False
+    MUSICA.mandar("pausar")
+    MUSICA.ultimo = False
     if not TOCADISCOS.suena:  # si ya suena ahí, la página cambia sola; si no, puede sonar otra cosa en el PC
         _multimedia("pausar")
     desde, id_ = time.monotonic(), re.search(r"[?&]v=([\w-]+)", url)
@@ -556,7 +559,7 @@ def explorar_musica(que: str, sobre: str) -> str:
 
 
 def _que_suena() -> dict | None:
-    if suena := NUCLEAR.leer():
+    if suena := MUSICA.leer():
         return suena
     c = sonando.Lector()
     try:
@@ -644,7 +647,7 @@ def reconocer_cancion() -> str:
 
 
 def guardar_musica(accion: str, canciones: list[str], lista: str) -> str:
-    if not canciones and NUCLEAR.leer() and (p := NUCLEAR.estado()["cancion"]):
+    if not canciones and MUSICA.leer() and (p := MUSICA.estado()["cancion"]):
         return catalogo.guardar(accion, [], lista, exacta=p)
     if not canciones:
         suena = json.loads(s) if (s := mi_musica("sonando")).startswith("{") else {}
@@ -673,16 +676,33 @@ def controlar_sonido(accion: str) -> str:
         antes = sistema.volumen()
         sistema.mover_volumen(accion)
         vuelta.anotar("cambiar el volumen", lambda: (sistema.mover_volumen(accion) if accion == "silenciar" else sistema.volumen(antes)) and "")
-    elif NUCLEAR.mandar(accion):
-        vuelta.anotar("cambiar la música", lambda: NUCLEAR.mandar(_AL_REVES[accion]) and "")
+    elif MUSICA.mandar(accion):
+        vuelta.anotar("cambiar la música", lambda: MUSICA.mandar(_AL_REVES[accion]) and "")
     elif not _multimedia(accion):
         if accion != "reanudar" or not TOCADISCOS.ultima:
             raise Rechazada("No hay nada que responda a ese control.")
         TOCADISCOS.poner(TOCADISCOS.ultima)  # se había cerrado por llevar rato callado
     else:
-        NUCLEAR.ultimo = NUCLEAR.ultimo and "video" in accion  # lo que manejó fue otra cosa, y «sigue» será para esa
+        MUSICA.ultimo = MUSICA.ultimo and "video" in accion  # lo que manejó fue otra cosa, y «sigue» será para esa
         vuelta.anotar("pausar o seguir el video" if "video" in accion else "cambiar la música", lambda: _multimedia(_AL_REVES[accion]) and "")
     return "Hecho."
+
+
+def volumen_musica(accion: str, porcentaje: int) -> str:
+    """El del reproductor, sin tocar el del PC: así el juego o la llamada siguen igual."""
+    if not MUSICA.abierto():
+        raise Rechazada("No hay música puesta. El volumen del PC va con controlar_sonido o ajustar_volumen.")
+    if (antes := MUSICA.volumen()) is None:
+        antes = sistema.volumen()
+        poner = sistema.volumen
+    else:
+        poner = MUSICA.volumen
+    paso = porcentaje if porcentaje > 0 else 20
+    queda = porcentaje if accion == "poner" else antes + paso if accion == "subir" else antes - paso
+    queda = max(0 if accion == "poner" else 5, min(100, queda))
+    poner(queda)
+    vuelta.anotar("cambiar el volumen de la música", lambda: f"La música volvió al {poner(antes)} %.")
+    return f"La música quedó al {queda} %; estaba al {antes} %."
 
 
 def volumen_actual() -> str:
@@ -939,7 +959,7 @@ def consultar_medicina(fuente: str, buscar: str, apartado: str) -> str:
 
 
 # Su resultado se ve o se oye, así que no hace falta que lo cuente.
-EVIDENTES = {"arreglarse", "abrir_apunte", "poner_musica", "controlar_sonido", "abrir_aplicacion", "abrir_web",
+EVIDENTES = {"arreglarse", "abrir_apunte", "poner_musica", "controlar_sonido", "volumen_musica", "abrir_aplicacion", "abrir_web",
              "abrir_archivo", "controlar_ventana", "ajustar_volumen", "abrir_configuracion", "energia", "escribir_texto",
              "enviar_whatsapp", "usar_raton", "atajo_teclado", "pegar_archivos", "deshacer", "activar_modo", "mesa", "cola_de_musica"}
 # Lo que ya no se puede devolver también se anota: si no, «deshaz eso» desharía lo anterior.
@@ -959,7 +979,7 @@ def trae_ajeno(nombre: str, a: dict) -> bool:
     if nombre not in LEEN_CONTENIDO or a.get("accion") in SUYO.get(nombre, ()):
         return False
     if nombre == "usar_programa":
-        return conectores.trae_ajeno(a.get("programa", ""))
+        return conectores.trae_ajeno(a.get("programa", ""), a.get("accion", ""))
     if nombre == "ejecutar_comando":
         rutas = re.findall(r"(?:[A-Za-z]:\\|/(?=home/))[^'\"|;<>*?\n]+", a["comando"])
         return cuidado.trae_texto(a["comando"]) and (cuidado.de_afuera(a["comando"]) or any(sistema.bajado(Path(r.strip())) for r in rutas))
@@ -984,6 +1004,11 @@ _RUTA = f"Ruta absoluta, o relativa a una carpeta conocida, como Documentos{os.s
 
 DEFINICIONES = [
     _def(estado_pc, "Consulta la hora y el uso de procesador, memoria, disco y batería del PC."),
+    _def(memoria_ram, "La memoria RAM. ver: qué programas la gastan; dile los dos o tres mayores en palabras normales. liberar: con programas vacío cierra los lanzadores "
+         "(Steam, Ankama, Riot…) que quedaron abiertos sin usarse; con nombres, cierra esos. no_tocar y si_tocar: guarda cuáles no debe cerrar al liberar. "
+         "reiniciar_zen: solo si lo pide o acepta; vuelve con sus pestañas. Si algo no se pudo cerrar, no lo fuerces con otra herramienta.",
+         accion={"type": "string", "enum": ["ver", "liberar", "no_tocar", "si_tocar", "reiniciar_zen"]},
+         programas=_lista("Los programas que nombró. Vacía si no nombró ninguno")),
     _def(buscar_archivos, "Busca archivos y carpetas, los más recientes primero y con su fecha. Sin nombre muestra lo último de una "
          "carpeta: así se encuentra «la última foto que descargué».",
          nombre="Palabras del nombre; vacío para ver lo más reciente", carpeta="Dónde buscar; vacío para toda la carpeta personal",
@@ -1049,7 +1074,7 @@ DEFINICIONES = [
     _def(agregar_apunte, "Agrega un documento del PC a los apuntes de estudio, o actualiza el que tenga el mismo nombre.", ruta=_RUTA),
     _def(quitar_apunte, "Quita un documento de los apuntes, cuando lo pida.", documento="Nombre del apunte"),
     _def(poner_musica,
-         "Pone música en su reproductor, Nuclear. Es la forma de poner música: no hace falta buscar antes en internet ni abrir "
+         "Pone música en su reproductor. Es la forma de poner música: no hace falta buscar antes en internet ni abrir "
          "nada aparte. Una canción sigue sola con otras parecidas. Sus listas y sus me gusta ya salen en orden aleatorio. Si pide algo a tu gusto («pon algo tranquilo», «sorpréndeme»), "
          "escoge tú algo concreto según lo que le gusta.",
          busqueda="Canción y artista, el álbum y su artista, el artista, el nombre de la lista, o el ambiente o género en una o dos "
@@ -1175,8 +1200,11 @@ DEFINICIONES = [
          fecha="hoy, ayer o 2026-12-20; al ver, también un mes: 2026-11. Vacía para hoy o este mes"),
     _def(clima, "El clima de hoy y de mañana en una ciudad.", ciudad="Ciudad y país, si los dijo; vacía para la suya",
          es_la_suya={"type": "boolean", "description": "true solo si acaba de decirte que vive ahí: queda guardada"}),
-    _def(controlar_sonido, "Controla el volumen y la reproducción, también la del video que está viendo, sin parar la música. Cada ajuste cambia 10 puntos.",
+    _def(controlar_sonido, "Controla el volumen y la reproducción, también la del video que está viendo, sin parar la música. Cada ajuste cambia 10 puntos del volumen del PC; el de solo la música va con volumen_musica.",
          accion={"type": "string", "enum": ORDENES_SONIDO}),
+    _def(volumen_musica, "Sube, baja o pone el volumen de la música solamente, dentro del reproductor, sin tocar el del PC ni el del juego o la llamada. Es para «baja la música», «súbele a la canción», "
+         "«la música al 30».", accion={"type": "string", "enum": ["bajar", "subir", "poner"]},
+         porcentaje={"type": "integer", "description": "Con poner, de 0 a 100. Con bajar o subir, cuántos puntos si lo dijo; 0 si no"}),
     _def(cola_de_musica, "Lo que sigue después de la canción que pusiste: verlo y cambiarlo. letra: le muestra en pantalla la letra de la que suena; no la digas tú. "
          "mostrar: le abre el reproductor. Pausar y pasar de canción es con controlar_sonido, y cambiar todo lo que suena, con poner_musica.",
          accion={"type": "string", "enum": cola.ACCIONES},

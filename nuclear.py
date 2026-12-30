@@ -84,6 +84,8 @@ def _dura(p: dict) -> float:
 
 
 class Nuclear:
+    nombre = "Nuclear"
+
     def __init__(self):
         self._turno = threading.RLock()
         self._puerta, self._sesion, self._n = "", "", 0
@@ -112,6 +114,13 @@ class Nuclear:
 
     def sirve(self) -> bool:
         return se_puede()
+
+    def con_cuenta(self) -> bool:
+        return False
+
+    def guarda_listas(self) -> bool:
+        """Si las listas de Lena también quedan aquí."""
+        return self.abierto()
 
     # ---------- La puerta ----------
 
@@ -329,6 +338,10 @@ class Nuclear:
         except Rechazada as e:
             logging.warning("La tecla multimedia: %s", e)
 
+    def volumen(self, porcentaje: int | None = None) -> int | None:
+        """El suyo, sin tocar el del PC. None si no se le puede cambiar aparte."""
+        return None
+
     # ---------- Que la vean los demás ----------
 
     def anunciar(self) -> None:
@@ -456,7 +469,7 @@ class Nuclear:
         esta = items[va]
         self._fallas += 1
         if suya := next((i for i in items[va + 1:] if self.en_archivo(i["track"])), None):
-            logging.warning("Nuclear no pudo con una canción: sigo con una de las que tiene en archivo")
+            logging.warning(f"{self.nombre} no pudo con una canción: sigo con una de las que tiene en archivo")
             otra_vez = _id(esta["track"]) not in self._tercas  # la que falló queda enseguida: puede que para entonces ya la den
             self._tercas.add(_id(esta["track"]))
             self.pedir("Queue.addNext", tracks=[suya["track"], *[esta["track"]] * otra_vez])
@@ -466,11 +479,11 @@ class Nuclear:
             return True
         self._primera = self._primera or esta["id"]
         if self._fallas <= OTRAS and not self._descansos:
-            logging.warning("Nuclear no pudo con una canción: pruebo la que sigue")
+            logging.warning(f"{self.nombre} no pudo con una canción: pruebo la que sigue")
             self._pasar()
             return True
         espera = DESCANSOS[min(self._descansos, len(DESCANSOS) - 1)]
-        logging.warning("Nuclear no pudo con %d canciones seguidas: vuelvo a probar en %d minutos", self._fallas, espera // 60)
+        logging.warning("No pude con %d canciones seguidas: vuelvo a probar en %d minutos", self._fallas, espera // 60)
         self._no_antes, self._fallas, self._descansos = time.monotonic() + espera, 0, self._descansos + 1
         return False
 
@@ -502,9 +515,9 @@ class Nuclear:
                     limite = time.monotonic() + SONANDO
                 time.sleep(0.12)
             else:
-                logging.info("Nuclear sigue cargando la canción")
+                logging.info(f"{self.nombre} sigue cargando la canción")
                 return False
-            logging.warning("Nuclear no pudo poner la canción")
+            logging.warning(f"{self.nombre} no pudo poner la canción")
             self.pedir("Queue.clearQueue")
             self.ultimo = False
             raise Rechazada("No sonó: o falla el internet, o YouTube no la quiso dar ahora y esa misma versión no está en SoundCloud ni en Bandcamp. No puse otra. Que la pida en un rato.")
@@ -637,7 +650,7 @@ class Nuclear:
                     self._descansos, self._primera = 0, ""
             if not activa:
                 if time.monotonic() - self.callado > QUIETO and self._escondidos():
-                    logging.info("Cierro Nuclear: lleva rato callado")
+                    logging.info(f"Cierro {self.nombre}: lleva rato callado")
                     self._guardada = self._como_va()
                     self.cerrar()
                 return
@@ -675,7 +688,5 @@ class Nuclear:
             self.pedir("Playlists.addTracks", 30, playlistId=id_, tracks=faltan[n:n + 100])
 
 
-NUCLEAR = Nuclear()
-
 if __name__ == "__main__":
-    NUCLEAR.mostrar()
+    Nuclear().mostrar()

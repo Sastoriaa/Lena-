@@ -16,7 +16,7 @@ from pathlib import Path
 
 AQUI, SITIO = Path(__file__).resolve().parent, Path.home() / ".lena/norbanner"
 CODIGO, RUST, LISTO = SITIO / "codigo", Path.home() / ".lena/rust", SITIO / "norbanner.exe"
-DE, VERSION, RAMA = "https://github.com/NobodyNot543/Norbanner", "v0.2.42", "lena"
+DE, VERSION, RAMA = "https://github.com/NobodyNot543/Norbanner", "v0.2.44", "lena"
 PARA, QUIEN = "x86_64-pc-windows-gnu", "Norbanner con Lena"  # así lo distingue `norbanner.py version`
 LLD = RUST / f"rustup/toolchains/stable-{PARA}/lib/rustlib/{PARA}/bin/rust-lld.exe"
 

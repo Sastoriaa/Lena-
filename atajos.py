@@ -20,7 +20,10 @@ _CLIC = r"(?:haz|has|da|dale|pon)?(?: ?un)? ?"
 _MOUSE = {"accion": "clic", "donde": "", "x": -1, "y": -1, "hasta_x": -1, "hasta_y": -1}
 _NUMEROS = {"cero": 0, "diez": 10, "quince": 15, "veinte": 20, "veinticinco": 25, "treinta": 30, "cuarenta": 40,
             "cincuenta": 50, "sesenta": 60, "setenta": 70, "ochenta": 80, "noventa": 90, "cien": 100}
+_LA_MUSICA = r"(?:(?: el)? volumen)?(?: a| de| en)? ?(?:la musica|la cancion|el reproductor|(?:al|del) reproductor)(?: (?:del|en el|dentro del) reproductor)?(?: un poco| un poquito)?"
 _FIJAS = [
+    (rf"(?:baja|bajale|bajar)(?: un poco| un poquito)?{_LA_MUSICA}|(?:pon(?:le|la)? )?la musica mas (?:bajo|baja|bajito|bajita|suave|pasito)", "volumen_musica", {"accion": "bajar", "porcentaje": 0}),
+    (rf"(?:sube|subele|subir)(?: un poco| un poquito)?{_LA_MUSICA}|(?:pon(?:le|la)? )?la musica mas (?:alto|alta|duro|dura|fuerte)", "volumen_musica", {"accion": "subir", "porcentaje": 0}),
     (r"(?:sube|subele|sube un poco|mas)(?: al| el)? ?(?:volumen)?|subele un poco|(?:pon(?:lo|la|le)? )?mas (?:fuerte|duro|alto|volumen)(?: a la musica)?", "controlar_sonido", {"accion": "subir_volumen"}),
     (r"(?:baja|bajale|baja un poco|menos)(?: al| el)? ?(?:volumen)?|bajale un poco|(?:pon(?:lo|la|le)? )?(?:mas (?:bajo|bajito|suave|pasito)|menos volumen)(?: a la musica)?", "controlar_sonido", {"accion": "bajar_volumen"}),
     (r"silencia(?:te|r)?(?: el (?:pc|sonido|volumen))?|quita el sonido|mute", "controlar_sonido", {"accion": "silenciar"}),
@@ -128,6 +131,9 @@ def buscar(texto: str) -> tuple[str, dict] | None:
     if m := re.fullmatch(r"(?:(?:pon|sube|baja|deja)(?:le)? )?(?:el )?volumen (?:al? |en )?(\w+)(?: por ciento)?", t):
         numero = int(m[1]) if m[1].isdigit() else _NUMEROS.get(m[1])
         return ("ajustar_volumen", {"porcentaje": numero}) if numero is not None and numero <= 100 else None
+    if m := re.fullmatch(r"(?:(?:pon|sube|baja|deja)(?:le)? )?(?:el volumen de )?la musica (?:al? |en )(\w+)(?: por ciento)?", t):
+        numero = int(m[1]) if m[1].isdigit() else _NUMEROS.get(m[1])
+        return ("volumen_musica", {"accion": "poner", "porcentaje": numero}) if numero is not None and numero <= 100 else None
     if re.fullmatch(r"muestra(?:me)?lo(?: ya)?|muestrame(?: eso| lo que abriste)?|(?:traelo|ponlo|pasalo)(?: al frente| adelante| en pantalla)?|dejame verlo|quiero verlo", t):
         return ("controlar_ventana", {"accion": "mostrar_lo_abierto", "nombre": ""}) if aparte.hay() else None
     if (m := re.fullmatch(r"abre(?:me)?l[oa](?: ya)?|(?:abre|abreme|muestrame) (?:(?:lo|la|el|eso|ese) que (?:se )?(?:baj|descarg)\w+|la descarga|lo descargado)", t)) \

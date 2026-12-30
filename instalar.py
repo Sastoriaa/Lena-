@@ -14,7 +14,7 @@ from herramientas import BASE, DATOS
 from servidor import PUERTO
 
 SITIO = DATOS / "programa"
-VA = ("windows", "linux", "pruebas", "web", "calculadora", "tocadiscos", "nuclear-lena", "requirements.txt", "vocabulario.txt", "LEEME.md", "PENDIENTES.md")
+VA = ("windows", "linux", "pruebas", "web", "calculadora", "tocadiscos", "nuclear-lena", "pear-lena", "requirements.txt", "vocabulario.txt", "LEEME.md", "PENDIENTES.md")
 PERSONAJE, PALABRAS = Path("web/personaje/lena.vrm"), Path("vocabulario.txt")
 ACCESOS = {"Desktop": "", "Programs": "", "Startup": " --al-prender"}  # escritorio, menú Inicio y arranque
 

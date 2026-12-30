@@ -133,7 +133,7 @@ class LoQueSePide(unittest.IsolatedAsyncioTestCase):
         self.a.a_ventana.assert_called_with("traer")
         await self.a.desde_la_barra("microfono")
         self.a.cambiar_ajustes.assert_awaited_with({"microfono": False})
-        with mock.patch.object(servidor.NUCLEAR, "mostrar") as mostrar:
+        with mock.patch.object(servidor.MUSICA, "mostrar") as mostrar:
             await self.a.desde_la_barra("musica")
         mostrar.assert_called_once_with()
 

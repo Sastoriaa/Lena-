@@ -318,7 +318,7 @@ $props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaPr
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and
   $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
 function Esperar($op, $t) { $k = $asTask.MakeGenericMethod($t).Invoke($null, @($op)); if ($k.Wait(3000)) { $k.Result } }
-function Otras { @($gestor.GetSessions() | Where-Object { $_.SourceAppUserModelId -ne 'Lena' }) }  # lo de Nuclear lo maneja ella por otro lado
+function Otras { @($gestor.GetSessions() | Where-Object { $_.SourceAppUserModelId -ne 'Lena' -and $_.SourceAppUserModelId -notlike 'com.github.th-ch.*' }) }  # lo de Nuclear y Pear lo maneja ella por otro lado
 function Sonando { @(Otras | Where-Object { "$($_.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing' }) }
 # Un video, a diferencia de una canción, no es de ningún disco.
 function Video($estado) { @(Otras | Where-Object { "$($_.GetPlaybackInfo().PlaybackStatus)" -eq $estado } |

@@ -83,11 +83,20 @@ def comando(texto: str, leyo_contenido: bool, dicho: list[str] = ()) -> tuple[st
     t, ordeno = normalizar(texto), normalizar(dicho[-1]) if dicho else ""
     suelto, sencillo = _sin_textos(t) or t, corriente(texto)
     for motivo, hace, toca, orden in _SERIOS:  # si nada de lo que corre lee un texto como orden, lo que va entre comillas no hace nada
+        if motivo.startswith("Manda o trae") and not leyo_contenido and _de_este_pc(t):
+            continue
         if (hace.search(suelto if sencillo else t) or toca.search(t)) and (leyo_contenido or not orden.search(ordeno)):
             return motivo, not leyo_contenido and motivo.startswith(_REPETIBLES)
     if re.search(r"\w`[a-z]", suelto):
         return "No se ve bien qué hace: tiene un nombre partido.", False
     return ("Para esto leí algo que escribió otra persona, y pudo colarse una instrucción.", True) if leyo_contenido and not sencillo else None
+
+
+def _de_este_pc(t: str) -> bool:
+    """Si todas sus direcciones son de este PC, no sale nada a internet. A la puerta de Lena no: ahí se aprueban los permisos."""
+    sitios = re.findall(r"https?://([^/\s\"';)]*)", t)
+    otro = re.search(r"(?<![\w$.-])[\w-]+\.[\w-]+", re.sub(r"https?://[^/\s\"';)]*", " ", t))  # «curl otro.com http://127.0.0.1…»
+    return bool(sitios) and not otro and all(re.fullmatch(r"(?:127\.0\.0\.1|localhost):(?!0*8765\b)\d+", s) for s in sitios) and not re.search(_hace("start-bitstransfer scp sftp ftp ssh rsync rclone telnet send-mailmessage") + r"|git\s+push|\bgh\s", t)
 
 
 def trae_texto(texto: str) -> bool:

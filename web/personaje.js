@@ -180,6 +180,9 @@ const AL_AZAR = ["mirar", "ladear", "pelo", "estirarse", "bostezo", "cuello"];
 export async function crearPersonaje(lienzo, labios) {
   const render = new THREE.WebGLRenderer({ canvas: lienzo, alpha: true, antialias: true });
   render.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // La gráfica se reinició o le faltó memoria: three vuelve a montar todo solo, y queda anotado.
+  lienzo.addEventListener("webglcontextlost", () => console.warn("La gráfica me soltó"));
+  lienzo.addEventListener("webglcontextrestored", () => console.warn("La gráfica volvió"));
   const escena = new THREE.Scene();
   const camara = new THREE.PerspectiveCamera(22, 1, 0.1, 20);
   escena.add(new THREE.AmbientLight(0xfff1f3, 1.05));

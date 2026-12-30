@@ -28,10 +28,10 @@ VISTO = 14_000         # letras de lo que quedó a la vista, para que Claude lo 
 FALTA = "Falta tu parte. "  # así empieza lo que devuelve cuando Claude tiene que terminar
 
 # Lo que se puede repetir otro día. Lo demás (recordar un dato, corregir una palabra) no es un paso de nada.
-HACEN = {"usar_programa", "poner_musica", "cola_de_musica", "controlar_sonido", "ajustar_volumen", "abrir_aplicacion", "abrir_web", "abrir_archivo", "abrir_apunte",
+HACEN = {"usar_programa", "poner_musica", "cola_de_musica", "controlar_sonido", "volumen_musica", "ajustar_volumen", "abrir_aplicacion", "abrir_web", "abrir_archivo", "abrir_apunte",
          "abrir_configuracion", "controlar_ventana", "escribir_texto", "usar_raton", "atajo_teclado", "copiar_texto", "escribir_archivo", "crear_carpeta", "mover_archivo",
          "mover_varios", "copiar_archivo", "comprimir", "descomprimir", "convertir_a_pdf", "guardar_captura", "enviar_whatsapp", "mandar_al_celular", "pegar_archivos",
-         "activar_modo", "mesa", "energia", "ejecutar_comando", "enviar_a_papelera", "arreglarse", "grabar_clase", "poner_recordatorio", "tareas", "gastos", "horario", "encargo"}
+         "activar_modo", "mesa", "energia", "memoria_ram", "ejecutar_comando", "enviar_a_papelera", "arreglarse", "grabar_clase", "poner_recordatorio", "tareas", "gastos", "horario", "encargo"}
 LEEN = {"clima", "resumen_del_dia", "cierre_del_dia", "estado_pc", "leer_archivo", "listar_carpeta", "buscar_archivos", "leer_portapapeles", "leer_seleccion", "navegador",
         "consultar_apuntes", "consultar_medicina", "explorar_musica", "mi_musica", "ver_recordatorios"}
 _SERIOS = {"enviar_whatsapp", "mandar_al_celular", "energia", "enviar_a_papelera", "ejecutar_comando"}

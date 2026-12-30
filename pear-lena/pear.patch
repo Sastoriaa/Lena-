@@ -1,0 +1,213 @@
+diff --git a/lena-builder.yml b/lena-builder.yml
+new file mode 100644
+index 0000000..cab27eb
+--- /dev/null
++++ b/lena-builder.yml
+@@ -0,0 +1,7 @@
++extends: electron-builder.yml
++productName: Pear
++win:
++  icon: assets/generated/icons/win/icon.ico
++  executableName: Pear
++  target: dir
++compression: store
+diff --git a/src/config/store.ts b/src/config/store.ts
+index 23d9080..66ad1de 100644
+--- a/src/config/store.ts
++++ b/src/config/store.ts
+@@ -1,3 +1,5 @@
++import '@/lena-primero';
++
+ import { blockers } from '@/plugins/do-not-track/types';
+ import { DefaultPresetList, type Preset } from '@/plugins/downloader/types';
+ 
+diff --git a/src/index.ts b/src/index.ts
+index 0eb1027..9b6feef 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -1,3 +1,5 @@
++import { enPrueba } from './lena-primero';
++
+ import fs from 'node:fs';
+ import path from 'node:path';
+ import url from 'node:url';
+@@ -490,7 +492,10 @@ async function createMainWindow() {
+   });
+ 
+   win.once('ready-to-show', () => {
+-    if (config.get('options.appVisible')) {
++    if (
++      config.get('options.appVisible') &&
++      !app.commandLine.hasSwitch('escondida')
++    ) {
+       win.show();
+     }
+   });
+@@ -681,6 +686,7 @@ app.whenReady().then(async () => {
+     // Check shortcut validity if not in dev mode / running portable app
+     if (
+       !is.dev() &&
++      !enPrueba &&
+       !appLocation.startsWith(path.join(appData, '..', 'Local', 'Temp'))
+     ) {
+       const shortcutPath = path.join(
+diff --git a/src/lena-primero.ts b/src/lena-primero.ts
+new file mode 100644
+index 0000000..096c841
+--- /dev/null
++++ b/src/lena-primero.ts
+@@ -0,0 +1,14 @@
++import os from 'node:os';
++import path from 'node:path';
++
++import { app } from 'electron';
++
++// Va antes que la configuración: la de esta versión vive con las cosas de Lena, no con las del Pear original.
++// La configuración también se carga en la página, y allá `app` no existe.
++export const enPrueba = app?.commandLine.hasSwitch('user-data-dir') ?? false;
++if (app) {
++  if (!enPrueba)
++    app.setPath('userData', path.join(os.homedir(), '.lena', 'pear'));
++  // Lena pone la música sin que nadie haga clic en la ventana.
++  app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
++}
+diff --git a/src/plugins/lena/index.ts b/src/plugins/lena/index.ts
+new file mode 100644
+index 0000000..e3af648
+--- /dev/null
++++ b/src/plugins/lena/index.ts
+@@ -0,0 +1,134 @@
++import { timingSafeEqual } from 'node:crypto';
++import { readFile } from 'node:fs/promises';
++import { createServer, type Server } from 'node:http';
++
++import { app, ipcMain } from 'electron';
++
++import { createPlugin } from '@/utils';
++
++export type LenaConfig = {
++  enabled: boolean;
++  puerto: number;
++  clave: string; // la escribe Lena; sin ella no se abre la puerta
++  pagina: string; // el archivo con lo que sabe hacer dentro de la página
++};
++
++const LIMITE = 2 ** 20;
++
++const igual = (a: string, b: string) => {
++  const [x, y] = [Buffer.from(a), Buffer.from(b)];
++  return x.length === y.length && timingSafeEqual(x, y);
++};
++
++/** La puerta de Lena: solo atiende a este PC, y solo a quien traiga la clave. */
++export default createPlugin<
++  { puerta?: Server },
++  unknown,
++  unknown,
++  LenaConfig
++>({
++  name: () => 'Lena',
++  description: () => 'Deja que Lena maneje la música.',
++  restartNeeded: true,
++  config: { enabled: false, puerto: 26540, clave: '', pagina: '' },
++  backend: {
++    puerta: undefined,
++    async start({ getConfig, window: win }) {
++      const { puerto, clave, pagina } = await getConfig();
++      if (clave.length < 32) return;
++
++      const enLaPagina = () =>
++        /^https:\/\/music\.\u0079\u006f\u0075\u0074\u0075\u0062\u0065\.com\//.test(
++          win.webContents.getURL(),
++        );
++      let lista = false;
++      win.webContents.on('did-start-navigation', (e) => {
++        if (e.isMainFrame && !e.isSameDocument) lista = false;
++      });
++      ipcMain.on('peard:player-api-loaded', async () => {
++        try {
++          await win.webContents.executeJavaScript(
++            `${await readFile(pagina, 'utf-8')};0`,
++          );
++          lista = true;
++        } catch (e) {
++          console.error('[Lena]', e);
++        }
++      });
++
++      const ventana = (que: string) => {
++        if (que === 'ver') {
++          if (win.isMinimized()) win.restore();
++          win.show();
++        } else if (que === 'esconder') win.hide();
++        return { visible: win.isVisible(), minimizada: win.isMinimized() };
++      };
++      // Si él la abrió con la X se esconde y la música sigue; Lena la cierra con «salir».
++      let saliendo = false;
++      app.on('before-quit', () => (saliendo = true));
++      win.on('close', (e) => {
++        if (!saliendo) {
++          e.preventDefault();
++          win.hide();
++        }
++      });
++
++      const hacer = async (orden: string, datos: Record<string, unknown>) => {
++        switch (orden) {
++          case 'saludo':
++            return { soy: 'pear-lena', lista, enLaPagina: enLaPagina() };
++          case 'ventana':
++            return ventana(String(datos.que ?? ''));
++          case 'salir':
++            setTimeout(() => app.quit(), 50);
++            return true;
++        }
++        if (!lista || !enLaPagina()) throw new Error('sin-pagina');
++        return (await win.webContents.executeJavaScript(
++          `window.__lena(${JSON.stringify(orden)}, ${JSON.stringify(datos)})`,
++        )) as unknown;
++      };
++
++      this.puerta = createServer((pide, da) => {
++        const contestar = (codigo: number, cuerpo: unknown) => {
++          da.writeHead(codigo, { 'Content-Type': 'application/json' });
++          da.end(JSON.stringify(cuerpo ?? null));
++        };
++        // Una página web no puede mandar esta cabecera sin permiso, y aquí no se le da.
++        if (
++          pide.method !== 'POST' ||
++          pide.headers.origin ||
++          pide.headers.host !== `127.0.0.1:${puerto}` ||
++          !igual(String(pide.headers['x-lena'] ?? ''), clave)
++        )
++          return contestar(403, { error: 'no' });
++        const pedazos: Buffer[] = [];
++        let largo = 0;
++        pide.on('data', (p: Buffer) => {
++          largo += p.length;
++          if (largo > LIMITE) pide.destroy();
++          else pedazos.push(p);
++        });
++        pide.on('end', () => {
++          void (async () => {
++            try {
++              const { orden, datos } = JSON.parse(
++                Buffer.concat(pedazos).toString('utf-8'),
++              ) as { orden: string; datos?: Record<string, unknown> };
++              contestar(200, { da: await hacer(orden, datos ?? {}) });
++            } catch (e) {
++              contestar(500, {
++                error: e instanceof Error ? e.message : String(e),
++              });
++            }
++          })();
++        });
++      });
++      this.puerta.on('error', (e) => console.error('[Lena]', e));
++      this.puerta.listen(puerto, '127.0.0.1');
++    },
++    stop() {
++      this.puerta?.close();
++    },
++  },
++});

@@ -6,6 +6,7 @@ from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
 
+import bordes
 from asiento import Marco
 
 user32 = ctypes.windll.user32
@@ -14,7 +15,7 @@ user32.GetWindowLongPtrW.argtypes = ctypes.c_void_p, ctypes.c_int
 user32.SetWindowLongPtrW.argtypes = ctypes.c_void_p, ctypes.c_int, ctypes.c_ssize_t
 user32.SetWindowPos.argtypes = ctypes.c_void_p, ctypes.c_ssize_t, *[ctypes.c_int] * 4, ctypes.c_uint
 ENCIMA, DETRAS = -1, 1
-GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT = -20, 0x80000, 0x20
+GWL_EXSTYLE, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_EX_TOPMOST = -20, 0x80000, 0x20, 0x8
 
 
 def preparar() -> list[str]:
@@ -104,12 +105,14 @@ class Cuerpo:
         self.aro.rodear(x, y)
 
     def apartar(self, si: bool) -> None:
-        """Detrás de todo, o encima, sin moverla, redimensionarla ni activarla."""
-        user32.SetWindowPos(self.yo, DETRAS if si else ENCIMA, 0, 0, 0, 0, 0x13)
+        """Detrás de todo, o encima, sin moverla, redimensionarla ni activarla.
 
-    def debajo_de(self, otra: int) -> None:
-        """Justo detrás de esa, y por encima de las demás."""
-        user32.SetWindowPos(self.yo, otra, 0, 0, 0, 0, 0x13)
+        Encima quiere decir justo debajo de la barra de Norbanner: sus paneles salen con solo acercar el mouse, y ella no debe taparlos.
+        """
+        if si or not user32.GetWindowLongPtrW(self.yo, GWL_EXSTYLE) & WS_EX_TOPMOST:
+            user32.SetWindowPos(self.yo, DETRAS if si else ENCIMA, 0, 0, 0, 0, 0x13)
+        if not si:
+            user32.SetWindowPos(self.yo, bordes.capa() or ENCIMA, 0, 0, 0, 0, 0x13)
 
     def atravesar(self, si: bool) -> None:
         estilo = user32.GetWindowLongPtrW(self.yo, GWL_EXSTYLE) | WS_EX_LAYERED

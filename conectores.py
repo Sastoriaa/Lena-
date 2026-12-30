@@ -11,7 +11,7 @@ Cada uno es un archivo en `~/.lena/conectados/`: se agrega o se quita sin tocar 
      "libres": ["convertir"]}
 
 En el comando, {aqui} es su carpeta (`conectados/<nombre>`), {programas} es `~/.lena/programas`, {lena} la del programa de Lena y {python} el suyo. Con `suelto` se abre y no se le espera.
-`necesita` son archivos que deben existir para que aparezca.
+`necesita` son archivos que deben existir para que aparezca, y `sobra_con`, los que hacen que ya no.
 Uno que trabaje mucho rato por detrás puede dejar un recado al terminar, y Lena lo cuenta: `~/.lena/recados/<nombre>.json`, con `texto`, `contexto` y `archivo`.
 `cada` es algo que se hace solo cada tantas horas, como una copia: {"horas": 24, "accion": "hacer"}; con "quieto": 5, solo si lleva cinco minutos sin tocar el PC. `al_abrir` es una acción para cuando Lena se abre.
 `frases` son las órdenes que se hacen al instante, sin gastar el plan de Claude, porque no hay nada que pensar:
@@ -73,7 +73,7 @@ def lista() -> dict[str, dict]:
         except (OSError, ValueError, TypeError, KeyError, AttributeError) as e:
             logging.warning("No sirve la conexión %s: %s", archivo.name, e)
             continue
-        if d.get("encendido", True) and all(Path(_aqui(archivo.stem, x)).exists() for x in d.get("necesita", ())):
+        if d.get("encendido", True) and all(Path(_aqui(archivo.stem, x)).exists() for x in d.get("necesita", ())) and not any(Path(_aqui(archivo.stem, x)).exists() for x in d.get("sobra_con", ())):
             hay[archivo.stem] = d
     return hay
 
@@ -271,10 +271,11 @@ def _menciona(valor, palabras) -> bool:
     return any(_menciona(v, palabras) for v in valor) if isinstance(valor, list) else isinstance(valor, str) and valor.split("=")[0] in palabras
 
 
-def trae_ajeno(programa: str) -> bool:
-    """Si lo que devuelve lo escribió alguien más: una página, un documento."""
+def trae_ajeno(programa: str, accion: str = "") -> bool:
+    """Si lo que devuelve lo escribió alguien más: una página, un documento. Las de `ayuda` solo dicen cómo se usa."""
     try:
-        return bool(_cual(programa)[1].get("ajeno", True))
+        d = _cual(programa)[1]
+        return bool(d.get("ajeno", True)) and accion not in d.get("ayuda", ())
     except Rechazada:
         return True
 
